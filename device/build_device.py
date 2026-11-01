@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Generates 'SYNTRX II Controller.maxpat' and wraps it as 'SYNTRX II Controller.amxd' (Max MIDI Effect).
+
+Container: 'ampf' u32(4) 'mmmm' 'meta' u32(4) u32(0) 'ptch' u32(len) <patcher JSON> (unfrozen; syntrx_node.js,
+lib/ and bin/syntrx-midi must sit next to the .amxd). Edit this script, never the generated patcher.
+
+Presentation 840x169, four sections (SYNTRX II panel language: near-black, white legends, red pin accent):
+MIDI (port/channel/CCs) | JOYSTICK + MOD/BEND | TRANSPORT (experimental) + CLOCK | DIAGNOSTICS, keyboard underneath.
+"""
+import json
+import os
+import struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NAME = "SYNTRX II Controller"
+W, H = 840, 169
+BG = [0.09, 0.09, 0.09, 1.0]
+SECTION = [0.13, 0.13, 0.13, 1.0]
+OUTLINE = [0.32, 0.32, 0.32, 1.0]
+WHITE = [0.95, 0.95, 0.95, 1.0]
+GRAY = [0.62, 0.62, 0.62, 1.0]
+DIM = [0.22, 0.22, 0.22, 1.0]
+RED = [0.85, 0.15, 0.12, 1.0]
+FONT = "Ableton Sans Medium"
+FONT_BOLD = "Ableton Sans Bold"
+
+boxes, lines = [], []
+_count = [0]
+
+
+def box(maxclass, rect, text=None, pres=None, **attrs):
+    """Adds a box; `pres` puts it in presentation mode at that rect. Returns the box id."""
+    _count[0] += 1
+    bid = f"obj-{_count[0]}"
+    b = {"id": bid, "maxclass": maxclass, "patching_rect": list(rect)}
+    if text is not None:
+        b["text"] = text
+    if pres:
+        b["presentation"] = 1
+        b["presentation_rect"] = list(pres)
+    b.update(attrs)
+    boxes.append({"box": b})
+    return bid
+
+
+def line(src, dst, outlet=0, inlet=0):
+    lines.append({"patchline": {"source": [src, outlet], "destination": [dst, inlet]}})
+
+
+def obj(text, x, y, inlets, outlets, outlettype=None, w=None):
+    return box("newobj", [x, y, w or max(40, 7 * len(text)), 22], text, numinlets=inlets, numoutlets=outlets,
+               outlettype=outlettype if outlettype is not None else [""] * outlets)
+
+
+def msg(text, x, y):
+    return box("message", [x, y, max(30, 7 * len(text)), 22], text, numinlets=2, numoutlets=1, outlettype=[""])
+
+
+def at(pres):
+    """Patching rect for a presentation object: same layout, moved below the logic area."""
+    return [pres[0], pres[1] + 700, pres[2], pres[3]]
+
+
+def param(longname, shortname, ptype, automatable, **extra):
+    """parameter_invisible: 0 = automated and stored, 1 = stored only."""
+    v = {"parameter_longname": longname, "parameter_shortname": shortname, "parameter_type": ptype,
+         "parameter_invisible": 0 if automatable else 1}
+    v.update(extra)
+    return {"valueof": v}
+
+
+def text(content, pres, size=8.5, color=GRAY, bold=False, **attrs):
+    return box("comment", at(pres), content, pres=pres, fontsize=size, fontname=FONT_BOLD if bold else FONT,
+               textcolor=color, numinlets=1, numoutlets=0, **attrs)
+
+
+def panel(pres, color, border=0, radius=0):
+    return box("panel", at(pres), pres=pres, bgcolor=color, border=border, bordercolor=OUTLINE, rounded=radius,
+               numinlets=1, numoutlets=0, background=1)
+
+
+def number(pres, longname, shortname, lo, hi, initial, automatable):
+    return box("live.numbox", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+               outlettype=["", "float"], fontsize=9, textcolor=WHITE, activebgcolor=DIM, bordercolor=OUTLINE,
+               saved_attribute_attributes=param(longname, shortname, 1, automatable, parameter_mmin=lo, parameter_mmax=hi,
+                                                parameter_initial_enable=1, parameter_initial=[initial], parameter_unitstyle=0))
+
+
+def dial(pres, longname, shortname, initial=0):
+    return box("live.dial", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+               outlettype=["", "float"], showname=1, shownumber=1, fontsize=9, textcolor=WHITE,
+               activedialcolor=WHITE, dialcolor=DIM, activeneedlecolor=RED, needlecolor=RED, panelcolor=SECTION,
+               saved_attribute_attributes=param(longname, shortname, 1, True, parameter_mmin=0, parameter_mmax=127,
+                                                parameter_initial_enable=1, parameter_initial=[initial], parameter_unitstyle=0))
+
+
+def hslider(pres, longname, shortname, lo, hi, initial):
+    return box("live.slider", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+               outlettype=["", "float"], orientation=1, showname=0, shownumber=1, fontsize=8, textcolor=WHITE,
+               activeslidercolor=WHITE, slidercolor=DIM, tribordercolor=OUTLINE,
+               saved_attribute_attributes=param(longname, shortname, 1, True, parameter_mmin=lo, parameter_mmax=hi,
+                                                parameter_initial_enable=1, parameter_initial=[initial], parameter_unitstyle=0))
+
+
+def button(pres, label, longname, size=9, on=RED):
+    return box("live.text", at(pres), pres=pres, varname=longname.replace(" ", ""), parameter_enable=1, mode=0,
+               text=label, texton=label, fontsize=size, fontname=FONT_BOLD, numinlets=1, numoutlets=2, outlettype=["", ""],
+               bgcolor=SECTION, bgoncolor=on, activebgcolor=SECTION, activebgoncolor=on, bordercolor=GRAY,
+               textcolor=WHITE, textoncolor=WHITE, activetextcolor=WHITE, activetextoncolor=WHITE,
+               saved_attribute_attributes=param(longname, label, 2, False, parameter_enum=["off", "on"]))
+
+
+def toggle(pres, label, longname, initial):
+    return box("live.text", at(pres), pres=pres, varname=longname.replace(" ", ""), parameter_enable=1, mode=1,
+               text=label, texton=label, fontsize=8, fontname=FONT, numinlets=1, numoutlets=2, outlettype=["", ""],
+               bgcolor=SECTION, bgoncolor=WHITE, activebgcolor=SECTION, activebgoncolor=WHITE, bordercolor=GRAY,
+               textcolor=GRAY, textoncolor=BG[:3] + [1.0], activetextcolor=GRAY, activetextoncolor=BG[:3] + [1.0],
+               saved_attribute_attributes=param(longname, label, 2, False, parameter_enum=["off", "on"],
+                                                parameter_initial_enable=1, parameter_initial=[initial]))
+
+
+def menu(pres, items, longname, shortname, initial):
+    return box("live.menu", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=3,
+               outlettype=["", "", "float"], fontsize=8.5, textcolor=WHITE, bgcolor=SECTION, activebgcolor=SECTION,
+               bordercolor=OUTLINE, saved_attribute_attributes=param(longname, shortname, 2, False, parameter_enum=items,
+                                                                    parameter_initial_enable=1, parameter_initial=[initial]))
+
+
+# ============================== presentation ==============================
+# --- section A: MIDI connection
+text("SYNTRX II", [10, 4, 120, 20], size=15, color=WHITE, bold=True)
+panel([152, 10, 8, 8], RED, radius=4)                                   # red matrix pin
+text("MIDI CONTROLLER", [10, 23, 150, 12], size=8)
+text("OUTPUT", [10, 39, 60, 12], size=8)
+port_menu = box("umenu", at([10, 52, 122, 18]), pres=[10, 52, 122, 18], varname="PortMenu", numinlets=1, numoutlets=3,
+                outlettype=["int", "", ""], fontsize=9, fontname=FONT, items=[], textcolor=WHITE,
+                bgfillcolor_type="color", bgfillcolor_color=SECTION, arrowcolor=GRAY)
+b_refresh = button([136, 52, 36, 18], "SCAN", "Refresh Ports", size=8, on=GRAY)
+status_txt = text("MIDI port: starting…", [10, 72, 164, 14], size=9, color=WHITE, bold=True)
+text("CH", [10, 92, 22, 12], size=8)
+n_channel = number([30, 90, 36, 16], "MIDI Channel", "Channel", 1, 16, 1, automatable=False)
+text("VEL", [84, 92, 22, 12], size=8)
+n_velocity = number([106, 90, 36, 16], "Velocity", "Velocity", 1, 127, 100, automatable=True)
+text("CC X", [10, 111, 24, 12], size=8)
+n_ccx = number([36, 109, 36, 16], "Joystick X CC", "CC X", 0, 127, 70, automatable=False)
+text("CC Y", [84, 111, 24, 12], size=8)
+n_ccy = number([110, 109, 36, 16], "Joystick Y CC", "CC Y", 0, 127, 71, automatable=False)
+t_track = toggle([10, 129, 78, 15], "TRACK MIDI", "Track MIDI", 1)
+t_thru = toggle([94, 129, 78, 15], "PASS THRU", "Pass Thru", 0)
+b_test = button([10, 148, 78, 17], "TEST NOTE", "Test Note")
+b_off = button([94, 148, 78, 17], "NOTES OFF", "Notes Off")
+
+# --- section B: joystick + mod/bend (documented, manual p. 24/26)
+text("JOYSTICK · MODULATION", [186, 6, 180, 12], size=8, color=WHITE, bold=True)
+d_joyx = dial([186, 20, 82, 80], "Joystick X", "JOY X", 0)
+d_joyy = dial([280, 20, 82, 80], "Joystick Y", "JOY Y", 0)
+text("MOD", [186, 103, 28, 12], size=8)
+s_mod = hslider([214, 103, 150, 13], "Mod Wheel", "Mod", 0, 127, 0)
+text("BEND", [186, 119, 28, 12], size=8)
+s_bend = hslider([214, 119, 150, 13], "Pitch Bend", "Bend", -8192, 8191, 0)
+
+# --- section C: transport (experimental) + clock
+text("TRANSPORT", [382, 6, 90, 12], size=8, color=WHITE, bold=True)
+text("EXPERIMENTAL · NOT IN MANUAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
+b_start = button([382, 20, 66, 30], "START", "Start", size=11)
+b_cont = button([452, 20, 66, 30], "CONTINUE", "Continue", size=10)
+b_stop = button([522, 20, 66, 30], "STOP", "Stop", size=11)
+t_testmode = toggle([382, 54, 66, 15], "TEST MODE", "Test Mode", 0)
+b_yes = button([452, 54, 66, 15], "RESPONDED", "Responded", size=8, on=WHITE)
+b_no = button([522, 54, 66, 15], "NO RESPONSE", "No Response", size=8, on=WHITE)
+verdict_txt = text("FA untested · FB untested · FC untested", [382, 71, 210, 12], size=8)
+text("CLOCK", [382, 89, 34, 12], size=8, color=WHITE, bold=True)
+m_clock = menu([418, 87, 82, 15], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0)
+t_clockss = toggle([506, 87, 82, 15], "START/STOP", "Clock Start Stop", 1)
+clock_txt = text("Clock: OFF", [382, 104, 210, 28], size=8)
+
+# --- section D: diagnostics
+text("DIAGNOSTICS", [606, 6, 120, 12], size=8, color=WHITE, bold=True)
+diag_rows = {}
+for i, (key, label) in enumerate([("out", "OUT"), ("ch", "CH"), ("msg", "LAST"), ("time", "TIME"), ("send", "SEND"), ("hw", "HW")]):
+    y = 21 + i * 15
+    text(label, [606, y, 30, 12], size=8)
+    height = 28 if key == "hw" else 12
+    diag_rows[key] = text("—", [636, y, 196, height], size=8, color=WHITE)
+log_txt = text("", [606, 124, 226, 40], size=7.5)
+
+# --- keyboard
+keyboard = box("kslider", at([180, 137, 416, 28]), pres=[180, 137, 416, 28], numinlets=2, numoutlets=2,
+               outlettype=["int", "int"], offset=48, range=37, mode=0, whitekeycolor=WHITE, blackkeycolor=BG,
+               hkeycolor=RED, selectioncolor=RED)
+
+# --- section backgrounds (emitted last in the box list: Max draws the FIRST box on top)
+for rect in ([4, 2, 172, 165], [180, 2, 192, 132], [376, 2, 220, 132], [600, 2, 236, 165]):
+    panel(rect, SECTION, border=1, radius=3)
+panel([0, 0, W, H], BG)
+
+# ============================== logic ==============================
+node = obj("node.script syntrx_node.js @autostart 1 @watch 0", 20, 300, 1, 2, w=320)
+router = obj("route status portmenu portsave diag clock log verdicts dump", 20, 340, 2, 9, w=420)
+line(node, router)
+
+
+def show(outlet, target, x):
+    """Router outlet -> [prepend set] -> comment."""
+    p = obj("prepend set", x, 380, 1, 1)
+    line(router, p, outlet)
+    line(p, target)
+
+
+show(0, status_txt, 20)
+line(router, port_menu, 1)
+port_store = box("newobj", [200, 420, 110, 22], "pattr syntrx_port", numinlets=1, numoutlets=3, outlettype=["", "", ""],
+                 parameter_enable=1, saved_attribute_attributes=param("SYNTRX Port", "Port", 3, False))
+line(router, port_store, 2)
+diag_route = obj("route out ch msg time send hw", 300, 380, 2, 7, w=200)
+line(router, diag_route, 3)
+for i, key in enumerate(["out", "ch", "msg", "time", "send", "hw"]):
+    p = obj("prepend set", 300 + i * 80, 420, 1, 1)
+    line(diag_route, p, i)
+    line(p, diag_rows[key])
+show(4, clock_txt, 120)
+show(5, log_txt, 520)
+show(6, verdict_txt, 620)
+
+
+def to_node(source, selector, x, y, outlet=0, store=None):
+    """source -> [store] -> [prepend selector] -> node. A store object can be re-banged on 'dump'."""
+    p = obj(f"prepend {selector}", x, y + 30, 1, 1)
+    if store:
+        s = obj(store, x, y, 2, 1, ["float"])
+        line(source, s, outlet)
+        line(s, p)
+    else:
+        line(source, p, outlet)
+    line(p, node)
+    return p
+
+
+def press(source, message, x, y):
+    """live.text button -> on press only -> message -> node."""
+    r = obj("route 1", x, y, 2, 2)
+    line(source, r)
+    m = msg(message, x, y + 30)
+    line(r, m)
+    line(m, node)
+
+
+stored = []
+for src, sel, x in [(n_channel, "channel", 20), (n_ccx, "ccx", 100), (n_ccy, "ccy", 180), (n_velocity, "velocity", 260),
+                    (m_clock, "clockmode", 340), (t_clockss, "clocktransport", 420), (t_track, "trackmidi", 500),
+                    (t_testmode, "testmode", 580)]:
+    stored.append(to_node(src, sel, x, 480, store="f"))
+store_boxes = [b["box"]["id"] for b in boxes if b["box"].get("text") == "f"]
+for src, sel, x in [(d_joyx, "joyx", 680), (d_joyy, "joyy", 760), (s_mod, "mod", 840), (s_bend, "bend", 920)]:
+    to_node(src, sel, x, 480)
+to_node(port_menu, "port", 1000, 480)
+port_restore = obj("prepend restoreport", 200, 450, 1, 1)
+line(port_store, port_restore)
+line(port_restore, node)
+
+# 'dump' from node (after the helper is ready): re-send every stored setting and the saved port
+dump = obj("t b b", 20, 560, 1, 2, ["bang", "bang"])
+line(router, dump, 7)
+line(dump, port_store, 1)          # pattr: bang outputs the saved port
+for s in store_boxes:
+    line(dump, s, 0)
+
+for src, message, x in [(b_refresh, "refresh", 20), (b_test, "testnote", 100), (b_off, "notesoff", 180),
+                        (b_start, "transport start", 260), (b_cont, "transport continue", 380),
+                        (b_stop, "transport stop", 520), (b_yes, "verdict responds", 640), (b_no, "verdict no response", 780)]:
+    press(src, message, x, 600)
+
+# virtual keyboard: velocity arrives first (right outlet), the note triggers the pack
+kpack = obj("pack 0 0", 20, 680, 2, 1)
+line(keyboard, kpack, 1, 1)
+line(keyboard, kpack, 0, 0)
+kpre = obj("prepend kbd", 20, 710, 1, 1)
+line(kpack, kpre)
+line(kpre, node)
+
+# track MIDI: every byte to node (forwarded to the SYNTRX port); optional pass-through to the device output
+midi_in = obj("midiin", 600, 300, 1, 1, ["int"])
+midi_pre = obj("prepend midi", 600, 330, 1, 1)
+line(midi_in, midi_pre)
+line(midi_pre, node)
+thru_gate = obj("gate 1", 700, 330, 2, 1)
+line(midi_in, thru_gate, 0, 1)
+line(t_thru, thru_gate)
+midi_out = obj("midiout", 700, 360, 1, 0, [])
+line(thru_gate, midi_out)
+
+# Live transport: is_playing + tempo observers, quarter-note metro for the device clock
+this_device = obj("live.thisdevice", 900, 300, 1, 3, ["bang", "int", "int"])
+lom = obj("t b b", 900, 330, 1, 2, ["bang", "bang"])
+line(this_device, lom)
+props_play = msg("property is_playing", 1000, 360)
+props_tempo = msg("property tempo", 1150, 360)
+obs_play = obj("live.observer", 1000, 420, 2, 2)
+obs_tempo = obj("live.observer", 1150, 420, 2, 2)
+line(lom, props_play, 1)
+line(lom, props_tempo, 1)
+line(props_play, obs_play)
+line(props_tempo, obs_tempo)
+path_msg = msg("path live_set", 900, 360)
+line(lom, path_msg, 0)
+lpath = obj("live.path", 900, 390, 1, 3)
+line(path_msg, lpath)
+line(lpath, obs_play, 0, 1)
+line(lpath, obs_tempo, 0, 1)
+to_node(obs_play, "playing", 1000, 450)
+to_node(obs_tempo, "tempo", 1150, 450)
+metro = obj("metro 4n @quantize 4n @active 1", 1300, 390, 2, 1, ["bang"], w=220)
+beat_msg = msg("beat", 1300, 420)
+line(metro, beat_msg)
+line(beat_msg, node)
+
+text(f"{NAME} — generated by device/build_device.py; edit that script, not this patcher.", [20, 260, 600, 14], size=9)
+del boxes[-1]["box"]["presentation"], boxes[-1]["box"]["presentation_rect"]
+
+# Max draws the first box on top: panels must come last (see build notes).
+boxes.sort(key=lambda b: b["box"]["maxclass"] == "panel")
+
+patcher = {"patcher": {
+    "fileversion": 1, "appversion": {"major": 9, "minor": 1, "revision": 5, "architecture": "x64", "modernui": 1},
+    "classnamespace": "box", "rect": [80.0, 80.0, 1400.0, 900.0], "openrect": [0.0, 0.0, float(W), float(H)],
+    "bglocked": 0, "openinpresentation": 1, "default_fontsize": 10.0, "default_fontface": 0, "default_fontname": "Arial",
+    "gridonopen": 1, "gridsize": [15.0, 15.0], "gridsnaponopen": 1, "objectsnaponopen": 1, "statusbarvisible": 2,
+    "toolbarvisible": 1, "boxanimatetime": 200, "enablehscroll": 1, "enablevscroll": 1, "devicewidth": float(W),
+    "description": f"{NAME}: plays the Erica Synths SYNTRX II from Live over one chosen CoreMIDI port "
+                   "(notes, velocity, pitch bend, mod wheel CC1, joystick X/Y CCs, experimental Start/Continue/Stop, MIDI clock).",
+    "digest": "Erica Synths SYNTRX II MIDI controller", "tags": "Erica SYNTRX MIDI controller clock", "style": "",
+    "subpatcher_template": "", "boxes": boxes, "lines": lines, "dependency_cache": [], "autosave": 0}}
+
+
+def write():
+    """Writes the .maxpat and the .amxd next to this script; returns the .amxd size."""
+    maxpat = json.dumps(patcher, indent=1, ensure_ascii=False)
+    with open(os.path.join(HERE, f"{NAME}.maxpat"), "w", encoding="utf-8") as f:
+        f.write(maxpat)
+    body = maxpat.encode("utf-8")
+    amxd = (b"ampf" + struct.pack("<I", 4) + b"mmmm" + b"meta" + struct.pack("<I", 4) + struct.pack("<I", 0)
+            + b"ptch" + struct.pack("<I", len(body)) + body)
+    with open(os.path.join(HERE, f"{NAME}.amxd"), "wb") as f:
+        f.write(amxd)
+    return len(amxd)
+
+
+if __name__ == "__main__":
+    size = write()
+    print(f"wrote {NAME}.amxd ({len(boxes)} boxes, {len(lines)} lines, {size} bytes)")

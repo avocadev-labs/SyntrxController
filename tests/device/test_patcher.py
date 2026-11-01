@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Structural checks for the generated SYNTRX II Controller patcher (no Max needed).
+
+Checks the .amxd container, inlet/outlet indices of every patch line, object I/O counts against the counts used by
+Cycling '74's own help patchers, presentation layout bounds, panel z-order, unique parameter names, and that every
+message the patcher sends to Node has a handler (and vice versa)."""
+import json
+import os
+import re
+import struct
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DEVICE = os.path.join(ROOT, "device")
+AMXD = os.path.join(DEVICE, "SYNTRX II Controller.amxd")
+
+# (numinlets, numoutlets) as found in Max 9's bundled help patchers.
+IO = {"live.observer": (2, 2), "live.path": (1, 3), "live.thisdevice": (1, 3), "node.script": (1, 2), "umenu": (1, 3),
+      "kslider": (2, 2), "pattr": (1, 3), "midiin": (1, 1), "midiout": (1, 0), "live.text": (1, 2), "live.dial": (1, 2),
+      "live.slider": (1, 2), "live.numbox": (1, 2), "live.menu": (1, 3), "metro": (2, 1), "message": (2, 1),
+      "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1)}
+
+
+def load():
+    with open(AMXD, "rb") as f:
+        data = f.read()
+    assert data[:4] == b"ampf" and data[8:12] == b"mmmm", "MIDI effect container header"
+    assert data[12:16] == b"meta" and data[24:28] == b"ptch"
+    (length,) = struct.unpack("<I", data[28:32])
+    body = data[32:]
+    assert len(body) == length, "ptch length matches"
+    return json.loads(body.decode("utf-8"))["patcher"]
+
+
+class PatcherTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.patcher = load()
+        cls.boxes = {b["box"]["id"]: b["box"] for b in cls.patcher["boxes"]}
+
+    def name(self, box):
+        return box["maxclass"] if box["maxclass"] != "newobj" else box["text"].split(" ")[0]
+
+    def test_io_counts_match_max(self):
+        for box in self.boxes.values():
+            n = self.name(box)
+            if n == "route":
+                self.assertEqual((box["numinlets"], box["numoutlets"]), (2, len(box["text"].split()) ), box["text"])
+            elif n == "t":
+                self.assertEqual(box["numoutlets"], len(box["text"].split()) - 1, box["text"])
+            elif n in IO:
+                self.assertEqual((box["numinlets"], box["numoutlets"]), IO[n], f"{n} {box.get('text', '')}")
+
+    def test_lines_use_valid_ports(self):
+        for entry in self.patcher["lines"]:
+            (src, outlet), (dst, inlet) = entry["patchline"]["source"], entry["patchline"]["destination"]
+            self.assertIn(src, self.boxes)
+            self.assertIn(dst, self.boxes)
+            self.assertLess(outlet, self.boxes[src]["numoutlets"], f"{self.boxes[src].get('text')} outlet {outlet}")
+            self.assertLess(inlet, self.boxes[dst]["numinlets"], f"{self.boxes[dst].get('text')} inlet {inlet}")
+
+    def test_presentation_fits_device(self):
+        width, height = self.patcher["devicewidth"], 169
+        for box in self.boxes.values():
+            if box.get("presentation"):
+                x, y, w, h = box["presentation_rect"]
+                self.assertTrue(x >= 0 and y >= 0 and x + w <= width and y + h <= height, f"{box['maxclass']} {box['presentation_rect']}")
+
+    def test_panels_drawn_behind_controls(self):
+        kinds = [b["box"]["maxclass"] for b in self.patcher["boxes"]]
+        first_panel = kinds.index("panel")
+        self.assertTrue(all(k == "panel" for k in kinds[first_panel:]), "panels must be last in boxes")
+
+    def test_parameter_names_unique_and_typed(self):
+        names = [b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b in self.boxes.values() if b.get("parameter_enable")]
+        self.assertEqual(len(names), len(set(names)))
+        automatable = {b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b in self.boxes.values()
+                       if b.get("parameter_enable") and b["saved_attribute_attributes"]["valueof"]["parameter_invisible"] == 0}
+        self.assertEqual(automatable, {"Joystick X", "Joystick Y", "Mod Wheel", "Pitch Bend", "Velocity"})
+
+    def test_documented_defaults(self):
+        initial = {b["saved_attribute_attributes"]["valueof"]["parameter_longname"]: b["saved_attribute_attributes"]["valueof"].get("parameter_initial")
+                   for b in self.boxes.values() if b.get("parameter_enable")}
+        self.assertEqual(initial["Joystick X CC"], [70])
+        self.assertEqual(initial["Joystick Y CC"], [71])
+        self.assertEqual(initial["MIDI Channel"], [1])
+        self.assertEqual(initial["Clock Mode"], [0], "clock OFF by default: no duplicate stream unless chosen")
+
+    def test_node_messages_have_handlers(self):
+        with open(os.path.join(DEVICE, "syntrx_node.js")) as f:
+            entry = f.read()
+        block = entry[entry.index("const handlers = {"):entry.index("};", entry.index("const handlers = {"))]
+        handlers = set(re.findall(r"^\s{4}(\w+): \(", block, re.M))
+        sent = set()
+        for box in self.boxes.values():
+            text = box.get("text", "")
+            if box["maxclass"] == "newobj" and text.startswith("prepend ") and text != "prepend set":
+                sent.add(text.split()[1])
+            if box["maxclass"] == "message" and not text.startswith(("property", "path")):
+                sent.add(text.split()[0])
+        self.assertEqual(sent - handlers, set(), "patcher sends a message Node does not handle")
+        self.assertEqual(handlers - sent, set(), "Node handler never reached from the patcher")
+
+    def test_node_outputs_are_routed(self):
+        with open(os.path.join(DEVICE, "lib", "device.js")) as f:
+            device = f.read()
+        emitted = set(re.findall(r"this\.outlet\('(\w+)'", device)) | {"status", "diag", "log"}
+        router = next(b for b in self.boxes.values() if b.get("text", "").startswith("route status"))
+        self.assertEqual(emitted, set(router["text"].split()[1:]))
+
+    def test_no_sysex_or_program_change_objects(self):
+        for box in self.boxes.values():
+            self.assertNotIn(self.name(box), {"sxformat", "sysexin", "pgmout", "noteout", "ctlout"}, "all output goes through the helper")
+
+
+if __name__ == "__main__":
+    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
