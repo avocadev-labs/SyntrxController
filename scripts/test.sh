@@ -10,7 +10,7 @@ swiftc -warnings-as-errors $(ls helper/Sources/*.swift | grep -v main.swift) tes
 ./build/helper-tests
 swiftc -O -warnings-as-errors tests/integration/main.swift helper/Sources/MidiMessage.swift helper/Sources/Config.swift -o build/virtual-port-test
 ./build/virtual-port-test device/bin/syntrx-midi
-for f in device/syntrx_node.js device/syntrx_joystick.js device/syntrx_sync.js device/syntrx_keys.js device/syntrx_link.js device/lib/*.js tests/node/*.js; do node --check "$f"; done
+for f in device/syntrx_node.js device/syntrx_joystick.js device/syntrx_sync.js device/syntrx_keys.js device/syntrx_link.js device/syntrx_strip.js device/lib/*.js tests/node/*.js; do node --check "$f"; done
 node --test tests/node/*.test.js 2>&1 | grep -E "^ℹ (pass|fail)|✖" | sed 's/^/node: /'
 node --test tests/node/*.test.js >/dev/null 2>&1
 python3 -W error -m py_compile device/build_device.py tests/device/test_patcher.py

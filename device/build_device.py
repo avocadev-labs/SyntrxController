@@ -25,7 +25,9 @@ OUTLINE = [0.32, 0.32, 0.32, 1.0]
 WHITE = [0.95, 0.95, 0.95, 1.0]
 GRAY = [0.62, 0.62, 0.62, 1.0]
 DIM = [0.22, 0.22, 0.22, 1.0]
-RED = [0.85, 0.15, 0.12, 1.0]
+RED = [0.85, 0.15, 0.12, 1.0]         # shared colour language (syntrx_strip.js): red = playing / sent,
+GREEN = [0.2, 0.72, 0.33, 1.0]        # green = confirmed / SYNC on, amber = pending, grey = off,
+AMBER = [0.95, 0.62, 0.1, 1.0]        # hollow outline = assumed (the SYNTRX II can never confirm)
 FONT = "Ableton Sans Medium"
 FONT_BOLD = "Ableton Sans Bold"
 
@@ -119,10 +121,10 @@ def button(pres, label, longname, size=9, on=RED, automatable=False):
                saved_attribute_attributes=param(longname, label, 2, automatable, parameter_enum=["off", "on"]))
 
 
-def toggle(pres, label, longname, initial, automatable=False):
+def toggle(pres, label, longname, initial, automatable=False, on=WHITE):
     return box("live.text", at(pres), pres=pres, varname=longname.replace(" ", ""), parameter_enable=1, mode=1,
                text=label, texton=label, fontsize=8, fontname=FONT, numinlets=1, numoutlets=2, outlettype=["", ""],
-               bgcolor=SECTION, bgoncolor=WHITE, activebgcolor=SECTION, activebgoncolor=WHITE, bordercolor=GRAY,
+               bgcolor=SECTION, bgoncolor=on, activebgcolor=SECTION, activebgoncolor=on, bordercolor=GRAY,
                textcolor=GRAY, textoncolor=BG[:3] + [1.0], activetextcolor=GRAY, activetextoncolor=BG[:3] + [1.0],
                saved_attribute_attributes=param(longname, label, 2, automatable, parameter_enum=["off", "on"],
                                                 parameter_initial_enable=1, parameter_initial=[initial]))
@@ -199,19 +201,23 @@ for i, (key, label) in enumerate([("out", "OUT"), ("ch", "CH"), ("msg", "LAST"),
 log_txt = text("", [606, 124, 226, 40], size=7.5)
 
 # --- section E: SYNC with Live + computer-keyboard play (syntrx_sync.js, syntrx_keys.js)
-text("SYNC", [846, 6, 60, 12], size=8, color=WHITE, bold=True)
-bpm_box = box("flonum", at([846, 20, 82, 24]), pres=[846, 20, 82, 24], varname="LiveBPM", numinlets=1, numoutlets=2,
+# shared strip order: [RUN lamp] [BPM] [SYNC BPM] [SYNC RUN] [RESYNC] [bar.beat] [unit-state word]
+run_lamp = panel([846, 6, 12, 12], SECTION, border=2, radius=6)        # coloured by syntrx_strip.js (Live playing)
+text("SYNC", [862, 4, 40, 14], size=8, color=WHITE, bold=True)
+bpm_box = box("flonum", at([846, 20, 84, 26]), pres=[846, 20, 84, 26], varname="LiveBPM", numinlets=1, numoutlets=2,
               outlettype=["", "bang"], fontsize=16, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
               numdecimalplaces=1, textcolor=WHITE, bgcolor=SECTION, tricolor=RED)
-text("BPM\n(LIVE)", [932, 20, 60, 24], size=7)
-t_syncbpm = toggle([846, 48, 70, 16], "SYNC BPM", "Sync BPM", 1, automatable=True)
-t_syncrun = toggle([920, 48, 70, 16], "SYNC RUN", "Sync Run", 0, automatable=True)
-b_resync = button([846, 67, 144, 18], "RESYNC", "Resync", size=9, automatable=True)
-text("RESYNC / RUN: EXPERIMENTAL", [846, 87, 150, 12], size=6.5, color=RED, bold=True)
-sync_txt = text("SYNC RUN off", [846, 100, 150, 22], size=7)
-text("KEYS", [846, 124, 32, 12], size=8, color=WHITE, bold=True)
-t_keys = toggle([880, 123, 50, 16], "KEYS", "Computer Keys", 0)
-keys_txt = text("KEYS off · Shift+Enter", [846, 141, 150, 24], size=7)
+text("BPM\nLIVE", [934, 20, 56, 26], size=7)
+t_syncbpm = toggle([846, 49, 70, 16], "SYNC BPM", "Sync BPM", 1, automatable=True, on=GREEN)
+t_syncrun = toggle([920, 49, 70, 16], "SYNC RUN", "Sync Run", 0, automatable=True, on=GREEN)
+b_resync = button([846, 68, 70, 18], "RESYNC", "Resync", size=9, automatable=True, on=AMBER)
+text("EXPERIMENTAL", [920, 71, 70, 13], size=6.5, color=RED, bold=True)              # RUN + RESYNC
+strip = box("jsui", at([846, 89, 144, 20]), pres=[846, 89, 144, 20], filename="syntrx_strip.js", numinlets=1,
+            numoutlets=1, outlettype=[""], border=0, varname="SyncStrip")
+sync_txt = text("RUN off", [846, 111, 144, 12], size=6.5)
+t_keys = toggle([846, 126, 50, 16], "KEYS", "Computer Keys", 0, on=GREEN)
+text("SHIFT+ENTER", [900, 128, 90, 12], size=6.5)
+keys_txt = text("KEYS off", [846, 145, 144, 20], size=6.5)
 
 # --- keyboard
 keyboard = box("kslider", at([180, 137, 416, 28]), pres=[180, 137, 416, 28], numinlets=2, numoutlets=2,
@@ -270,12 +276,13 @@ def to_node(source, selector, x, y, outlet=0, store=None):
 
 
 def press(source, message, x, y):
-    """live.text button -> on press only -> message -> node."""
+    """live.text button -> on press only -> message -> node. Returns the message box."""
     r = obj("route 1", x, y, 2, 2)
     line(source, r)
     m = msg(message, x, y + 30)
     line(r, m)
     line(m, node)
+    return m
 
 
 stored = []
@@ -305,10 +312,10 @@ line(dump, port_store, 1)          # pattr: bang outputs the saved port
 for s in store_boxes:
     line(dump, s, 0)
 
-for src, message, x in [(b_refresh, "refresh", 20), (b_test, "testnote", 100), (b_off, "notesoff", 180),
-                        (b_start, "transport start", 260), (b_cont, "transport continue", 380),
-                        (b_stop, "transport stop", 520), (b_yes, "verdict responds", 640), (b_no, "verdict no response", 780)]:
-    press(src, message, x, 600)
+pressed = {message: press(src, message, x, 600) for src, message, x in [
+    (b_refresh, "refresh", 20), (b_test, "testnote", 100), (b_off, "notesoff", 180), (b_start, "transport start", 260),
+    (b_cont, "transport continue", 380), (b_stop, "transport stop", 520), (b_yes, "verdict responds", 640),
+    (b_no, "verdict no response", 780)]}
 
 # virtual keyboard: velocity arrives first (right outlet), the note triggers the pack
 kpack = obj("pack 0 0", 20, 680, 2, 1)
@@ -355,13 +362,22 @@ line(metro, beat_msg)
 line(beat_msg, node)
 
 # SYNC: tempo both ways, Start/Stop with Live, RESYNC on the next bar; all transport goes through node
-sync = obj("js syntrx_sync.js", 1500, 300, 1, 3, w=120)
+sync = obj("js syntrx_sync.js", 1500, 300, 1, 4, w=120)
 sync_init = msg("init", 1500, 270)
 line(lom, sync_init, 0)
 line(sync_init, sync)
 line(sync, node, 0)
 line(sync, bpm_box, 1)
 line(sync, sync_txt, 2)
+line(sync, strip, 3)
+line(strip, run_lamp)
+line(beat_msg, sync)
+for cmd in ("start", "continue", "stop"):          # button presses tell the strip what the SYNTRX was sent
+    line(pressed[f"transport {cmd}"], sync)
+for src, sel, x in [(m_clock, "clockmode", 1900), (t_clockss, "clockss", 1980)]:
+    p = obj(f"prepend {sel}", x, 300, 1, 1)
+    line(src, p)
+    line(p, sync)
 for src, sel, x in [(t_syncbpm, "link", 1500), (t_syncrun, "run", 1580), (bpm_box, "bpm", 1660), (obs_play, "playing", 1740)]:
     p = obj(f"prepend {sel}", x, 340, 1, 1)
     line(src, p)
