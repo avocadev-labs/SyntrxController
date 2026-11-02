@@ -22,6 +22,48 @@ IO = {"live.observer": (2, 2), "live.path": (1, 3), "live.thisdevice": (1, 3), "
       "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1),
       "midiinfo": (2, 1)}
 
+MIN_TEXT, STATE_TEXT, MIN_KEY_H, BPM_TEXT = 8.5, 12, 16, 18
+CHAR_W, LINE_H = 0.58, 1.15          # estimated glyph width and line height, as multiples of the font size
+
+
+def text_fits(content, size, rect, padding=0):
+    """True when `content` at `size` px fits the rect (estimate: CHAR_W * size per glyph, LINE_H * size per line)."""
+    lines = str(content).split("\n")
+    return (max(len(x) for x in lines) * size * CHAR_W <= rect[2] - padding
+            and len(lines) * size * LINE_H <= rect[3] + 0.5)
+
+
+def overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def layout_problems(boxes, rects=None, hidden=()):
+    """Overlap and text-fit problems of a presentation. `rects` overrides presentation rects by box id; boxes in
+    `hidden`, panels and click-through overlays are ignored for overlaps."""
+    rects = rects or {}
+    shown = [b for b in boxes if b.get("presentation") and b["id"] not in hidden]
+    rect = lambda b: rects.get(b["id"], b["presentation_rect"])
+    problems = []
+    solid = [b for b in shown if b["maxclass"] != "panel" and not b.get("ignoreclick")]
+    for i, a in enumerate(solid):
+        for b in solid[i + 1:]:
+            if overlaps(rect(a), rect(b)):
+                problems.append(f"overlap: {a['maxclass']} {a.get('text', a.get('varname'))!r} {rect(a)} / "
+                                f"{b['maxclass']} {b.get('text', b.get('varname'))!r} {rect(b)}")
+    for b in shown:
+        size = b.get("fontsize")
+        if size is not None and size < MIN_TEXT:
+            problems.append(f"text below {MIN_TEXT} px: {b.get('text')!r} {size}")
+        if b["maxclass"] == "comment" and not text_fits(b["text"], size, rect(b)):
+            problems.append(f"text does not fit: {b['text']!r} at {size} px in {rect(b)}")
+        if b["maxclass"] in ("live.text", "textbutton"):
+            if rect(b)[3] < MIN_KEY_H:
+                problems.append(f"button under {MIN_KEY_H} px tall: {b['text']!r} {rect(b)}")
+            for label in {b.get("text", ""), b.get("texton", "")}:
+                if not text_fits(label, size, rect(b), padding=4):
+                    problems.append(f"button label does not fit: {label!r} at {size} px in {rect(b)}")
+    return problems
+
 
 def load():
     with open(AMXD, "rb") as f:
@@ -75,6 +117,15 @@ class PatcherTests(unittest.TestCase):
             if box.get("presentation"):
                 x, y, w, h = box["presentation_rect"]
                 self.assertTrue(x >= 0 and y >= 0 and x + w <= width and y + h <= height, f"{box['maxclass']} {box['presentation_rect']}")
+
+    def test_layout_no_overlaps_and_text_fits(self):
+        self.assertEqual(layout_problems(list(self.boxes.values())), [])
+
+    def test_state_words_and_bpm_are_big(self):
+        by_text = {b.get("text"): b for b in self.boxes.values() if b["maxclass"] == "comment"}
+        self.assertGreaterEqual(by_text["MIDI port: starting…"]["fontsize"], STATE_TEXT)
+        bpm = next(b for b in self.boxes.values() if b.get("varname") == "LiveBPM")
+        self.assertGreaterEqual(bpm["fontsize"], BPM_TEXT)
 
     def test_panels_drawn_behind_controls(self):
         kinds = [b["box"]["maxclass"] for b in self.patcher["boxes"]]

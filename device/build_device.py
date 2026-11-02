@@ -4,7 +4,7 @@
 Container: 'ampf' u32(4) 'mmmm' 'meta' u32(4) u32(0) 'ptch' u32(len) <patcher JSON> (unfrozen; syntrx_node.js,
 lib/ and bin/syntrx-midi must sit next to the .amxd). Edit this script, never the generated patcher.
 
-Presentation 840x169, four sections (SYNTRX II panel language: near-black, white legends, red pin accent):
+Presentation 1000x169, four sections (SYNTRX II panel language: near-black, white legends, red pin accent):
 MIDI (port/channel/CCs) | JOYSTICK + MOD/BEND | TRANSPORT (experimental) + CLOCK | DIAGNOSTICS | SYNC + KEYS, keyboard
 underneath, and a click-through overlay on top that greys the panel while the SYNTRX II is not reachable.
 """
@@ -16,6 +16,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "SYNTRX II Controller"
 W, H = 1000, 169
 FONT_BUMP = 2          # every label and control two points above its design size, for legibility in Live
+MIN_TEXT = 8.5         # readability floor (effective px): nothing smaller, in the device or the PERF window
+STATE_TEXT = 12        # state words (port status, unit state) are at least this big
+MIN_KEY_H = 16         # buttons and toggles are at least this tall
 BG = [0.09, 0.09, 0.09, 1.0]
 SECTION = [0.13, 0.13, 0.13, 1.0]
 OUTLINE = [0.32, 0.32, 0.32, 1.0]
@@ -74,6 +77,7 @@ def param(longname, shortname, ptype, automatable, **extra):
 
 
 def text(content, pres, size=8.5, color=GRAY, bold=False, **attrs):
+    size = max(size, MIN_TEXT - FONT_BUMP)
     pres = [pres[0], pres[1], pres[2], max(pres[3], size + FONT_BUMP + 3)]
     return box("comment", at(pres), content, pres=pres, fontsize=size, fontname=FONT_BOLD if bold else FONT,
                textcolor=color, numinlets=1, numoutlets=0, **attrs)
@@ -141,7 +145,7 @@ port_menu = box("umenu", at([10, 52, 122, 18]), pres=[10, 52, 122, 18], varname=
                 outlettype=["int", "", ""], fontsize=9, fontname=FONT, items=[], textcolor=WHITE,
                 bgfillcolor_type="color", bgfillcolor_color=SECTION, arrowcolor=GRAY)
 b_refresh = button([136, 52, 36, 18], "SCAN", "Refresh Ports", size=8, on=GRAY)
-status_txt = text("MIDI port: starting…", [10, 72, 164, 14], size=9, color=WHITE, bold=True)
+status_txt = text("MIDI port: starting…", [10, 72, 164, 15], size=STATE_TEXT - FONT_BUMP, color=WHITE, bold=True)
 text("CH", [10, 92, 20, 12], size=8)
 n_channel = number([30, 90, 36, 16], "MIDI Channel", "Channel", 1, 16, 1, automatable=False)
 text("VEL", [84, 92, 22, 12], size=8)
@@ -150,10 +154,10 @@ text("CC X", [10, 111, 26, 12], size=8)
 n_ccx = number([36, 109, 36, 16], "Joystick X CC", "CC X", 0, 127, 70, automatable=False)
 text("CC Y", [84, 111, 26, 12], size=8)
 n_ccy = number([110, 109, 36, 16], "Joystick Y CC", "CC Y", 0, 127, 71, automatable=False)
-t_track = toggle([10, 129, 78, 15], "TRACK MIDI", "Track MIDI", 1)
-t_thru = toggle([94, 129, 78, 15], "PASS THRU", "Pass Thru", 0)
-b_test = button([10, 148, 78, 17], "TEST NOTE", "Test Note")
-b_off = button([94, 148, 78, 17], "NOTES OFF", "Notes Off")
+t_track = toggle([10, 128, 78, 16], "TRACK MIDI", "Track MIDI", 1)
+t_thru = toggle([94, 128, 78, 16], "PASS THRU", "Pass Thru", 0)
+b_test = button([10, 147, 78, 18], "TEST NOTE", "Test Note")
+b_off = button([94, 147, 78, 18], "NOTES OFF", "Notes Off")
 
 # --- section B: joystick + mod/bend (documented, manual p. 24/26)
 text("JOYSTICK · MODULATION", [186, 6, 180, 12], size=8, color=WHITE, bold=True)
@@ -163,11 +167,11 @@ text("JOY X", [296, 26, 34, 12], size=8)
 d_joyx = number([330, 24, 36, 16], "Joystick X", "JOY X", 0, 127, 0, automatable=True)
 text("JOY Y", [296, 46, 34, 12], size=8)
 d_joyy = number([330, 44, 36, 16], "Joystick Y", "JOY Y", 0, 127, 0, automatable=True)
-text("SHIFT = FINE\nDBL-CLICK = MID", [296, 66, 74, 24], size=6)
+text("SHIFT = FINE\nDBL-CLICK = MID", [296, 66, 74, 24], size=6.5)
 text("MOD", [186, 103, 28, 12], size=8)
-s_mod = hslider([214, 103, 150, 13], "Mod Wheel", "Mod", 0, 127, 0)
+s_mod = hslider([214, 103, 150, 14], "Mod Wheel", "Mod", 0, 127, 0)
 text("BEND", [186, 119, 28, 12], size=8)
-s_bend = hslider([214, 119, 150, 13], "Pitch Bend", "Bend", -8192, 8191, 0)
+s_bend = hslider([214, 119, 150, 14], "Pitch Bend", "Bend", -8192, 8191, 0)
 
 # --- section C: transport (experimental) + clock
 text("TRANSPORT", [382, 6, 70, 12], size=8, color=WHITE, bold=True)
@@ -175,14 +179,14 @@ text("EXPERIMENTAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
 b_start = button([382, 20, 66, 30], "START", "Start", size=11)
 b_cont = button([452, 20, 66, 30], "CONTINUE", "Continue", size=10)
 b_stop = button([522, 20, 66, 30], "STOP", "Stop", size=11)
-t_testmode = toggle([382, 54, 66, 15], "TEST MODE", "Test Mode", 0)
-b_yes = button([452, 54, 66, 15], "RESPONDED", "Responded", size=8, on=WHITE)
-b_no = button([522, 54, 66, 15], "NO RESPONSE", "No Response", size=8, on=WHITE)
+t_testmode = toggle([382, 53, 66, 16], "TEST MODE", "Test Mode", 0)
+b_yes = button([452, 53, 66, 16], "RESPONDED", "Responded", size=7.5, on=WHITE)
+b_no = button([522, 53, 66, 16], "NO RESPONSE", "No Response", size=7.5, on=WHITE)
 verdict_txt = text("FA untested · FB untested · FC untested", [382, 71, 210, 12], size=7)
 text("CLOCK", [382, 89, 34, 12], size=8, color=WHITE, bold=True)
-m_clock = menu([418, 87, 82, 15], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0)
-t_clockss = toggle([506, 87, 82, 15], "START/STOP", "Clock Start Stop", 1)
-clock_txt = text("Clock: OFF", [382, 104, 210, 28], size=8)
+m_clock = menu([418, 87, 82, 16], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0)
+t_clockss = toggle([506, 87, 82, 16], "START/STOP", "Clock Start Stop", 1)
+clock_txt = text("Clock: OFF", [382, 105, 210, 28], size=8)
 
 # --- section D: diagnostics
 text("DIAGNOSTICS", [606, 6, 120, 12], size=8, color=WHITE, bold=True)
@@ -197,17 +201,17 @@ log_txt = text("", [606, 124, 226, 40], size=7.5)
 # --- section E: SYNC with Live + computer-keyboard play (syntrx_sync.js, syntrx_keys.js)
 text("SYNC", [846, 6, 60, 12], size=8, color=WHITE, bold=True)
 bpm_box = box("flonum", at([846, 20, 82, 24]), pres=[846, 20, 82, 24], varname="LiveBPM", numinlets=1, numoutlets=2,
-              outlettype=["", "bang"], fontsize=14, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
+              outlettype=["", "bang"], fontsize=16, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
               numdecimalplaces=1, textcolor=WHITE, bgcolor=SECTION, tricolor=RED)
 text("BPM\n(LIVE)", [932, 20, 60, 24], size=7)
-t_syncbpm = toggle([846, 48, 70, 15], "SYNC BPM", "Sync BPM", 1)
-t_syncrun = toggle([920, 48, 70, 15], "SYNC RUN", "Sync Run", 0)
-b_resync = button([846, 66, 144, 17], "RESYNC", "Resync", size=9)
-text("RESYNC / RUN: EXPERIMENTAL", [846, 85, 150, 12], size=6.5, color=RED, bold=True)
-sync_txt = text("SYNC RUN off", [846, 98, 150, 22], size=7)
-text("KEYS", [846, 122, 32, 12], size=8, color=WHITE, bold=True)
-t_keys = toggle([880, 121, 50, 15], "KEYS", "Computer Keys", 0)
-keys_txt = text("KEYS off · Shift+Enter", [846, 138, 150, 26], size=7)
+t_syncbpm = toggle([846, 48, 70, 16], "SYNC BPM", "Sync BPM", 1)
+t_syncrun = toggle([920, 48, 70, 16], "SYNC RUN", "Sync Run", 0)
+b_resync = button([846, 67, 144, 18], "RESYNC", "Resync", size=9)
+text("RESYNC / RUN: EXPERIMENTAL", [846, 87, 150, 12], size=6.5, color=RED, bold=True)
+sync_txt = text("SYNC RUN off", [846, 100, 150, 22], size=7)
+text("KEYS", [846, 124, 32, 12], size=8, color=WHITE, bold=True)
+t_keys = toggle([880, 123, 50, 16], "KEYS", "Computer Keys", 0)
+keys_txt = text("KEYS off · Shift+Enter", [846, 141, 150, 24], size=7)
 
 # --- keyboard
 keyboard = box("kslider", at([180, 137, 416, 28]), pres=[180, 137, 416, 28], numinlets=2, numoutlets=2,
