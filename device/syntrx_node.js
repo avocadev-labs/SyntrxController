@@ -4,11 +4,20 @@ const config = require('./lib/config');
 const { Device } = require('./lib/device');
 const { HelperClient } = require('./lib/helper_client');
 const { TransportLog } = require('./lib/transport_log');
+const { NodeLog } = require('./lib/node_log');
 
-const outlet = (...atoms) => maxApi.outlet(...atoms);
-const helper = new HelperClient(config.HELPER, (event) => device.helperEvent(event), {
+const nodeLog = new NodeLog(config.SUPPORT_DIR, config.NODE_LOG_MAX_BYTES);
+// A rejected outlet() would reach Node for Max's unhandledRejection handler, which shuts the script down: catch it.
+const outlet = (...atoms) => {
+    nodeLog.write('OUT', atoms);
+    maxApi.outlet(...atoms).catch((error) => nodeLog.write('ERR', `outlet ${atoms[0]}: ${error.message}`));
+};
+const helper = new HelperClient(config.HELPER, (event) => {
+    if (event.ev !== 'clock') nodeLog.write('EV', event);
+    device.helperEvent(event);
+}, {
     restartLimit: config.HELPER_RESTART_LIMIT,
-    log: (text) => maxApi.post(text),
+    log: (text) => { nodeLog.write('ERR', text); maxApi.post(text); },
 });
 const device = new Device({ outlet, helper, transportLog: new TransportLog(config.SUPPORT_DIR), config });
 
@@ -38,7 +47,12 @@ const handlers = {
     beat: () => device.beat(),
     midi: (byte) => device.trackByte(byte),
 };
-for (const [name, handler] of Object.entries(handlers)) maxApi.addHandler(name, handler);
+for (const [name, handler] of Object.entries(handlers)) {
+    maxApi.addHandler(name, (...args) => {
+        if (name !== 'midi' && name !== 'beat') nodeLog.write('IN', name, args);
+        handler(...args);
+    });
+}
 
 process.on('exit', () => helper.stop());
 maxApi.registerShutdownHook?.(() => helper.stop());

@@ -58,6 +58,8 @@ Thread.sleep(forTimeInterval: 0.5)
 // Spawn the helper.
 let helper = Process()
 helper.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+let lockDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("syntrx-it-\(getpid())")
+helper.environment = ["SYNTRX_SUPPORT_DIR": lockDirectory.path]
 let stdinPipe = Pipe(), stdoutPipe = Pipe()
 helper.standardInput = stdinPipe
 helper.standardOutput = stdoutPipe
@@ -176,5 +178,6 @@ send(#"{"cmd":"quit"}"#)
 helper.waitUntilExit()
 check(helper.terminationStatus == 0, "helper exits cleanly")
 MIDIEndpointDispose(thruSource); MIDIEndpointDispose(bystander)
+try? FileManager.default.removeItem(at: lockDirectory)
 print("integration (virtual ports): \(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

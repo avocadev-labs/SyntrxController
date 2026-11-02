@@ -21,6 +21,8 @@ enum Config {
     /// Accepted tempo range for the device clock (Live's own limits).
     static let tempoRange: ClosedRange<Double> = 20...999
     /// Lock files that keep two device instances from clocking the same port.
-    static let supportDirectory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/SYNTRX Controller", isDirectory: true)
+    /// SYNTRX_SUPPORT_DIR overrides it (tests use a temporary folder).
+    static let supportDirectory = ProcessInfo.processInfo.environment["SYNTRX_SUPPORT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/SYNTRX Controller", isDirectory: true)
 }

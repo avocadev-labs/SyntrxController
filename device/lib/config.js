@@ -16,6 +16,7 @@ module.exports = Object.freeze({
     ECHO_TIMEOUT_MS: 300,       // no THRU echo after this = "no echo"
     RESTORE_WAIT_MS: 500,       // after 'dump', wait this long for a saved port before selecting the default
     HELPER_RESTART_LIMIT: 3,
+    NODE_LOG_MAX_BYTES: 512 * 1024,
     // Bank Select MSB/LSB: the firmware turns CC 0/32 + Program Change into a patch load, so they are never forwarded.
     BLOCKED_CCS: Object.freeze([0, 32]),
     CLOCK_MODES: Object.freeze(['off', 'live', 'device']),
