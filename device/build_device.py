@@ -141,25 +141,25 @@ def menu(pres, items, longname, shortname, initial, automatable=False):
 # --- section A: MIDI connection
 text("SYNTRX II", [10, 4, 120, 20], size=15, color=WHITE, bold=True)
 panel([152, 10, 8, 8], RED, radius=4)                                   # red matrix pin
-text("MIDI CONTROLLER", [10, 24, 150, 12], size=8)
-text("OUTPUT", [10, 39, 60, 12], size=8)
-port_menu = box("umenu", at([10, 52, 122, 18]), pres=[10, 52, 122, 18], varname="PortMenu", numinlets=1, numoutlets=3,
+t_perf = toggle([10, 25, 52, 16], "PERF", "Perf Window", 0)            # floating PERF window (subpatcher below)
+text("OUT", [10, 46, 26, 13], size=8)
+port_menu = box("umenu", at([36, 44, 98, 18]), pres=[36, 44, 98, 18], varname="PortMenu", numinlets=1, numoutlets=3,
                 outlettype=["int", "", ""], fontsize=9, fontname=FONT, items=[], textcolor=WHITE,
                 bgfillcolor_type="color", bgfillcolor_color=SECTION, arrowcolor=GRAY)
-b_refresh = button([136, 52, 36, 18], "SCAN", "Refresh Ports", size=8, on=GRAY)
-status_txt = text("MIDI port: starting…", [10, 72, 164, 15], size=STATE_TEXT - FONT_BUMP, color=WHITE, bold=True)
-text("CH", [10, 92, 20, 12], size=8)
-n_channel = number([30, 90, 36, 16], "MIDI Channel", "Channel", 1, 16, 1, automatable=False)
-text("VEL", [84, 92, 22, 12], size=8)
-n_velocity = number([106, 90, 36, 16], "Velocity", "Velocity", 1, 127, 100, automatable=True)
-text("CC X", [10, 111, 26, 12], size=8)
-n_ccx = number([36, 109, 36, 16], "Joystick X CC", "CC X", 0, 127, 70, automatable=False)
-text("CC Y", [84, 111, 26, 12], size=8)
-n_ccy = number([110, 109, 36, 16], "Joystick Y CC", "CC Y", 0, 127, 71, automatable=False)
-t_track = toggle([10, 128, 78, 16], "TRACK MIDI", "Track MIDI", 1)
-t_thru = toggle([94, 128, 78, 16], "PASS THRU", "Pass Thru", 0)
-b_test = button([10, 147, 78, 18], "TEST NOTE", "Test Note")
-b_off = button([94, 147, 78, 18], "NOTES OFF", "Notes Off")
+b_refresh = button([138, 44, 34, 18], "SCAN", "Refresh Ports", size=8, on=GRAY)
+status_txt = text("MIDI port: starting…", [10, 64, 164, 15], size=STATE_TEXT - FONT_BUMP, color=WHITE, bold=True)
+text("CH", [10, 84, 20, 12], size=8)
+n_channel = number([30, 82, 36, 16], "MIDI Channel", "Channel", 1, 16, 1, automatable=False)
+text("VEL", [84, 84, 22, 12], size=8)
+n_velocity = number([106, 82, 36, 16], "Velocity", "Velocity", 1, 127, 100, automatable=True)
+text("CC X", [10, 103, 26, 12], size=8)
+n_ccx = number([36, 101, 36, 16], "Joystick X CC", "CC X", 0, 127, 70, automatable=False)
+text("CC Y", [84, 103, 26, 12], size=8)
+n_ccy = number([110, 101, 36, 16], "Joystick Y CC", "CC Y", 0, 127, 71, automatable=False)
+t_track = toggle([10, 120, 78, 16], "TRACK MIDI", "Track MIDI", 1)
+t_thru = toggle([94, 120, 78, 16], "PASS THRU", "Pass Thru", 0)
+b_test = button([10, 139, 78, 18], "TEST NOTE", "Test Note")
+b_off = button([94, 139, 78, 18], "NOTES OFF", "Notes Off")
 
 # --- section B: joystick + mod/bend (documented, manual p. 24/26)
 text("JOYSTICK · MODULATION", [186, 6, 180, 12], size=8, color=WHITE, bold=True)
@@ -296,11 +296,13 @@ for src, sel, x in [(d_joyx, "joyx", 680), (d_joyy, "joyy", 760), (s_mod, "mod",
 to_node(port_menu, "port", 1000, 480)
 
 # joystick drag -> the parameter numboxes (which own the values); numbox changes (automation, recall) redraw it
+redraws = []
 for outlet, numbox, selector, x in [(0, d_joyx, "setx", 680), (1, d_joyy, "sety", 760)]:
     line(joystick, numbox, outlet)
-    redraw = obj(f"prepend {selector}", x, 540, 1, 1)
-    line(numbox, redraw)
-    line(redraw, joystick)
+    redraws.append(obj(f"prepend {selector}", x, 540, 1, 1))
+    line(numbox, redraws[-1])
+    line(redraws[-1], joystick)
+redraw_x, redraw_y = redraws
 port_restore = obj("prepend restoreport", 200, 450, 1, 1)
 line(port_store, port_restore)
 line(port_restore, node)
@@ -412,6 +414,132 @@ line(port_info, overlay)
 link_pre = obj("prepend link", 2000, 380, 1, 1)
 line(router, link_pre, 8)
 line(link_pre, overlay)
+
+
+# ============================== PERF window ==============================
+# A floating window (pcontrol + thispatcher "window flags float", set before it opens, so Live stays full screen)
+# with a big joystick, the BPM, the SYNC strip, transport and KEYS. It is a subpatcher of the device, so it needs no
+# extra file and is rebuilt with the device; whether it is open is the stored "Perf Window" parameter, re-applied on
+# load. All traffic is Max-side (inlet 1 in, outlet out), never through Node.
+PERF_W, PERF_H = 520, 300
+
+
+def subpatch(build):
+    """Runs `build` with fresh box/line lists; returns them (box ids stay unique across the device)."""
+    global boxes, lines
+    outer = boxes, lines
+    boxes, lines = [], []
+    build()
+    inner = {"boxes": boxes, "lines": lines}
+    boxes, lines = outer
+    return inner
+
+
+def textbutton(pres, label, size=10, on=RED, mode=0):
+    """A plain (non-parameter) button: the PERF window must not add parameters to the device."""
+    return box("textbutton", at(pres), pres=pres, text=label, texton=label, mode=mode, fontsize=size, fontname=FONT_BOLD,
+               numinlets=1, numoutlets=3, outlettype=["", "", "int"], bgcolor=SECTION, bgoncolor=on, textcolor=WHITE,
+               textoncolor=WHITE, bordercolor=GRAY, rounded=4)
+
+
+def build_perf():
+    data_in = box("inlet", [400, 20, 30, 30], numinlets=0, numoutlets=1, outlettype=[""], comment="state in")
+    box("inlet", [20, 20, 30, 30], numinlets=0, numoutlets=1, outlettype=[""], comment="pcontrol")   # inlet 0
+    out = box("outlet", [400, 600, 30, 30], numinlets=1, numoutlets=0, comment="to the device")
+    route = obj("route window joy bpm strip keys", 400, 60, 2, 6, w=220)
+    line(data_in, route)
+    window = obj("thispatcher", 20, 140, 1, 2)
+    flags = msg("window flags float, window flags nogrow, window exec", 20, 100)
+    line(route, flags, 0)
+    line(flags, window)
+
+    text("SYNTRX II · PERF", [12, 6, 200, 18], size=12, color=WHITE, bold=True)
+    joy = box("jsui", at([10, 30, 300, 260]), pres=[10, 30, 300, 260], filename="syntrx_joystick.js", numinlets=1,
+              numoutlets=2, outlettype=["", ""], border=0)
+    line(route, joy, 1)
+    lamp = panel([324, 44, 18, 18], SECTION, border=2, radius=9)
+    bpm = box("flonum", at([350, 28, 160, 56]), pres=[350, 28, 160, 56], numinlets=1, numoutlets=2,
+              outlettype=["", "bang"], fontsize=46, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
+              numdecimalplaces=1, textcolor=WHITE, bgcolor=SECTION, tricolor=RED)
+    line(route, bpm, 2)
+    readout = box("jsui", at([324, 90, 186, 30]), pres=[324, 90, 186, 30], filename="syntrx_strip.js", numinlets=1,
+                  numoutlets=1, outlettype=[""], border=0)
+    line(route, readout, 3)
+    line(readout, lamp)
+    keys_state = text("KEYS off", [324, 236, 186, 30], size=10, color=WHITE)
+    line(route, keys_state, 4)
+    sent = [(textbutton([324, 128, 60, 30], "START", 11), "transport start"),
+            (textbutton([388, 128, 60, 30], "CONTINUE", 9), "transport continue"),
+            (textbutton([452, 128, 58, 30], "STOP", 11), "transport stop"),
+            (textbutton([324, 176, 90, 26], "RESYNC", on=AMBER), "realign"),
+            (textbutton([420, 176, 90, 26], "KEYS", on=GREEN), "keys"),
+            (textbutton([420, 266, 90, 24], "CLOSE", on=GRAY), "close")]
+    text("RUN · RESYNC: EXPERIMENTAL", [324, 160, 186, 13], size=6.5, color=RED, bold=True)
+    text("SHIFT+ENTER = KEYS", [324, 210, 186, 14], size=7)
+    for i, (button_id, message) in enumerate(sent):
+        m = msg(message, 20 + i * 120, 520)
+        line(button_id, m)
+        line(m, out)
+    for outlet, selector in [(0, "joyx"), (1, "joyy")]:
+        p = obj(f"prepend {selector}", 20 + outlet * 100, 560, 1, 1)
+        line(joy, p, outlet)
+        line(p, out)
+    p = obj("prepend bpm", 220, 560, 1, 1)
+    line(bpm, p)
+    line(p, out)
+    panel([0, 0, PERF_W, PERF_H], BG)
+    boxes.sort(key=lambda b: b["box"]["maxclass"] == "panel")
+
+
+perf_patch = subpatch(build_perf)
+perf_patch.update({"fileversion": 1, "appversion": {"major": 9, "minor": 1, "revision": 5, "architecture": "x64",
+                                                    "modernui": 1},
+                   "classnamespace": "box", "rect": [120.0, 120.0, float(PERF_W), float(PERF_H)], "openinpresentation": 1,
+                   "default_fontsize": 10.0, "default_fontname": "Arial", "toolbarvisible": 0, "statusbarvisible": 0,
+                   "enablehscroll": 0, "enablevscroll": 0, "description": "SYNTRX II PERF window"})
+perf = box("newobj", [2200, 300, 60, 22], "p perf", numinlets=2, numoutlets=1, outlettype=[""], patcher=perf_patch)
+perf_ctl = obj("pcontrol", 2200, 270, 1, 1)
+line(perf_ctl, perf, 0, 0)
+perf_open = obj("route 0 1", 2200, 180, 2, 3)
+perf_store = obj("f", 2300, 150, 2, 1, ["float"])
+line(t_perf, perf_open)
+line(t_perf, perf_store)
+close_msg = msg("close", 2200, 210)
+line(perf_open, close_msg, 0)
+line(close_msg, perf_ctl)
+opening = obj("t b b", 2280, 210, 1, 2, ["bang", "bang"])
+line(perf_open, opening, 1)
+float_msg = msg("window", 2350, 240)
+line(opening, float_msg, 1)                      # right to left: float flags first, then open
+line(float_msg, perf, 0, 1)
+open_msg = msg("open", 2280, 240)
+line(opening, open_msg, 0)
+line(open_msg, perf_ctl)
+reopen = obj("deferlow", 2300, 120, 1, 1)        # on load, after Live has built the device
+line(this_device, reopen)
+line(reopen, perf_store)
+line(perf_store, perf_open)
+
+for src, outlet, selector, x in [(redraw_x, 0, "joy", 2400), (redraw_y, 0, "joy", 2400), (sync, 1, "bpm", 2480),
+                                 (sync, 3, "strip", 2560), (keys, 2, "keys", 2640)]:
+    p = obj(f"prepend {selector}", x, 260, 1, 1)
+    line(src, p, outlet)
+    line(p, perf, 0, 1)
+from_perf = obj("route joyx joyy bpm transport realign keys close", 2200, 340, 2, 8, w=320)
+line(perf, from_perf)
+line(from_perf, d_joyx, 0)
+line(from_perf, d_joyy, 1)
+for outlet, selector, target, x in [(2, "bpm", sync, 2200), (3, "transport", node, 2280), (3, "transport", sync, 2360)]:
+    p = obj(f"prepend {selector}", x, 370, 1, 1)
+    line(from_perf, p, outlet)
+    line(p, target)
+line(from_perf, resync_msg, 4)
+keys_toggle = msg("toggle", 2440, 370)
+line(from_perf, keys_toggle, 5)
+line(keys_toggle, keys)
+perf_off = msg("0", 2520, 370)
+line(from_perf, perf_off, 6)
+line(perf_off, t_perf)
 
 text(f"{NAME} — generated by device/build_device.py; edit that script, not this patcher.", [20, 260, 600, 14], size=9)
 del boxes[-1]["box"]["presentation"], boxes[-1]["box"]["presentation_rect"]

@@ -20,7 +20,8 @@ IO = {"live.observer": (2, 2), "live.path": (1, 3), "live.thisdevice": (1, 3), "
       "kslider": (2, 2), "pattr": (1, 3), "midiin": (1, 1), "midiout": (1, 0), "live.text": (1, 2), "live.dial": (1, 2),
       "live.slider": (1, 2), "live.numbox": (1, 2), "live.menu": (1, 3), "metro": (2, 1), "message": (2, 1),
       "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1),
-      "midiinfo": (2, 1)}
+      "midiinfo": (2, 1), "textbutton": (1, 3), "thispatcher": (1, 2), "pcontrol": (1, 1), "inlet": (0, 1),
+      "outlet": (1, 0), "deferlow": (1, 1), "flonum": (1, 2)}
 
 MIN_TEXT, STATE_TEXT, MIN_KEY_H, BPM_TEXT = 8.5, 12, 16, 18
 CHAR_W, LINE_H = 0.58, 1.15          # estimated glyph width and line height, as multiples of the font size
@@ -76,17 +77,30 @@ def load():
     return json.loads(body.decode("utf-8"))["patcher"]
 
 
+def name(box):
+    return box["maxclass"] if box["maxclass"] != "newobj" else box["text"].split(" ")[0]
+
+
+def subpatchers(patcher):
+    return [b["box"]["patcher"] for b in patcher["boxes"] if "patcher" in b["box"]]
+
+
 class PatcherTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.patcher = load()
         cls.boxes = {b["box"]["id"]: b["box"] for b in cls.patcher["boxes"]}
+        cls.perf = next(b["box"] for b in cls.patcher["boxes"] if b["box"].get("text") == "p perf")
+        cls.all_patchers = [cls.patcher] + subpatchers(cls.patcher)
 
     def name(self, box):
-        return box["maxclass"] if box["maxclass"] != "newobj" else box["text"].split(" ")[0]
+        return name(box)
+
+    def every_box(self):
+        return [b["box"] for p in self.all_patchers for b in p["boxes"]]
 
     def test_io_counts_match_max(self):
-        for box in self.boxes.values():
+        for box in self.every_box():
             n = self.name(box)
             if n == "route":
                 self.assertEqual((box["numinlets"], box["numoutlets"]), (2, len(box["text"].split()) ), box["text"])
@@ -96,7 +110,7 @@ class PatcherTests(unittest.TestCase):
                 self.assertEqual((box["numinlets"], box["numoutlets"]), IO[n], f"{n} {box.get('text', '')}")
 
     def test_jsui_io_matches_script(self):
-        for box in self.boxes.values():
+        for box in self.every_box():
             if box["maxclass"] == "jsui":
                 with open(os.path.join(DEVICE, box["filename"]), encoding="utf-8") as f:
                     script = f.read()
@@ -104,12 +118,50 @@ class PatcherTests(unittest.TestCase):
                 self.assertEqual((box["numinlets"], box["numoutlets"]), declared, box["filename"])
 
     def test_lines_use_valid_ports(self):
-        for entry in self.patcher["lines"]:
-            (src, outlet), (dst, inlet) = entry["patchline"]["source"], entry["patchline"]["destination"]
-            self.assertIn(src, self.boxes)
-            self.assertIn(dst, self.boxes)
-            self.assertLess(outlet, self.boxes[src]["numoutlets"], f"{self.boxes[src].get('text')} outlet {outlet}")
-            self.assertLess(inlet, self.boxes[dst]["numinlets"], f"{self.boxes[dst].get('text')} inlet {inlet}")
+        for patcher in self.all_patchers:
+            boxes = {b["box"]["id"]: b["box"] for b in patcher["boxes"]}
+            for entry in patcher["lines"]:
+                (src, outlet), (dst, inlet) = entry["patchline"]["source"], entry["patchline"]["destination"]
+                self.assertIn(src, boxes)
+                self.assertIn(dst, boxes)
+                self.assertLess(outlet, boxes[src]["numoutlets"], f"{boxes[src].get('text')} outlet {outlet}")
+                self.assertLess(inlet, boxes[dst]["numinlets"], f"{boxes[dst].get('text')} inlet {inlet}")
+
+    def test_perf_window(self):
+        inner = self.perf["patcher"]
+        boxes = [b["box"] for b in inner["boxes"]]
+        inlets = sorted((b for b in boxes if b["maxclass"] == "inlet"), key=lambda b: b["patching_rect"][0])
+        self.assertEqual(len(inlets), self.perf["numinlets"])
+        self.assertEqual(inlets[0]["comment"], "pcontrol", "pcontrol drives the leftmost inlet")
+        self.assertEqual(sum(b["maxclass"] == "outlet" for b in boxes), self.perf["numoutlets"])
+        self.assertFalse(any(b.get("parameter_enable") for b in boxes), "the PERF window adds no parameters")
+        self.assertEqual(inner["openinpresentation"], 1)
+        w, h = inner["rect"][2:]
+        for b in boxes:
+            if b.get("presentation"):
+                x, y, bw, bh = b["presentation_rect"]
+                self.assertTrue(x >= 0 and y >= 0 and x + bw <= w and y + bh <= h, b["presentation_rect"])
+        self.assertEqual(layout_problems(boxes), [])
+        kinds = [b["maxclass"] for b in boxes]
+        self.assertTrue(all(k == "panel" for k in kinds[kinds.index("panel"):]), "panels last")
+        bpm = next(b for b in boxes if b["maxclass"] == "flonum")
+        self.assertGreaterEqual(bpm["fontsize"], 48)
+        joy = next(b for b in boxes if b.get("filename") == "syntrx_joystick.js")
+        self.assertGreaterEqual(joy["presentation_rect"][2:], [140, 130], "bigger than the device joystick")
+        flags = next(b for b in boxes if b.get("text", "").startswith("window flags float"))
+        self.assertTrue(flags["text"].endswith("window exec"))
+        self.assertTrue(any(b.get("text", "").startswith("route window") for b in boxes))
+
+    def test_perf_flags_set_before_open_and_reopened_on_load(self):
+        lines = [(e["patchline"]["source"], e["patchline"]["destination"]) for e in self.patcher["lines"]]
+        text = lambda bid: self.boxes[bid].get("text", "")
+        pcontrol = next(i for i, b in self.boxes.items() if text(i) == "pcontrol")
+        self.assertIn(([pcontrol, 0], [self.perf["id"], 0]), lines)
+        trigger = next(s[0] for s, d in lines if text(d[0]) == "open" and text(s[0]) == "t b b")
+        fired = {s[1]: text(d[0]) for s, d in lines if s[0] == trigger}
+        self.assertEqual(fired, {1: "window", 0: "open"}, "t b b fires right to left: float flags, then open")
+        this_device = next(i for i, b in self.boxes.items() if text(i).startswith("live.thisdevice"))
+        self.assertTrue(any(s[0] == this_device and text(d[0]) == "deferlow" for s, d in lines), "re-opened on load")
 
     def test_presentation_fits_device(self):
         width, height = self.patcher["devicewidth"], 169
