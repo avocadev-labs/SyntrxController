@@ -133,6 +133,10 @@ test('overlay: sends its token to node, reads [midiinfo], greys only while disco
     assert.deepEqual(calls.find((c) => c[0] === 'rectangle'), ['rectangle', 0, 0, 1000, 169], 'veil covers the device');
     overlay.clear(); overlay.append('DOREMiDi');
     assert.deepEqual(overlay.S.collecting, ['DOREMiDi']);
+    overlay.badge(494);
+    calls.length = 0;
+    overlay.paint();
+    assert.equal(calls.find((c) => c[0] === 'rectangle_rounded')[1], 494, 'COMPACT moves the badge with its section');
 });
 
 test('overlay: picks up the link file node writes (the path that does not need Node -> patch outlets)', () => {

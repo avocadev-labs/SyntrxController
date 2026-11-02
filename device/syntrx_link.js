@@ -7,7 +7,7 @@
 //  2. the link file node rewrites every probe: LINK_DIR/link-<id>.json = {"state": ..., "updated": <epoch ms>},
 //  3. when neither is fresh (node not running): port presence from [midiinfo], i.e. "DOREMiDi" or "SYNTRX II" listed.
 // inlet 0: id <token> (once, from a "---" message box: unique per device instance) | link <state> |
-//          clear / append <name> ([midiinfo] output)
+//          clear / append <name> ([midiinfo] output) | badge <x> (COMPACT/WIDE moves the badge with its section)
 // outlet 0: node ("linkid <token>", repeated so a late-starting node still learns it)   outlet 1: bang -> [midiinfo]
 inlets = 1;
 outlets = 2;
@@ -43,6 +43,12 @@ function link(state) {
 }
 
 function clear() { S.collecting = []; }
+
+function badge(x) {
+    if (BADGE.x === Number(x)) return;
+    BADGE.x = Number(x);
+    if (S.state === "disconnected" && typeof mgraphics !== "undefined") mgraphics.redraw();
+}
 
 function append() { S.collecting.push(Array.prototype.slice.call(arguments).join(" ")); }
 
@@ -102,5 +108,5 @@ function paint() {
     mgraphics.show_text(BADGE.text);
 }
 
-if (typeof module !== "undefined") module.exports = { id: id, link: link, clear: clear, append: append, poll: poll,
+if (typeof module !== "undefined") module.exports = { id: id, link: link, clear: clear, append: append, poll: poll, badge: badge,
     decide: decide, paint: paint, S: S, LINK_DIR: LINK_DIR, STALE_MS: STALE_MS };

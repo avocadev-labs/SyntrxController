@@ -21,7 +21,7 @@ IO = {"live.observer": (2, 2), "live.path": (1, 3), "live.thisdevice": (1, 3), "
       "live.slider": (1, 2), "live.numbox": (1, 2), "live.menu": (1, 3), "metro": (2, 1), "message": (2, 1),
       "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1),
       "midiinfo": (2, 1), "textbutton": (1, 3), "thispatcher": (1, 2), "pcontrol": (1, 1), "inlet": (0, 1),
-      "outlet": (1, 0), "deferlow": (1, 1), "flonum": (1, 2)}
+      "outlet": (1, 0), "deferlow": (1, 1), "flonum": (1, 2), "i": (2, 1)}
 
 MIN_TEXT, STATE_TEXT, MIN_KEY_H, BPM_TEXT = 8.5, 12, 16, 18
 CHAR_W, LINE_H = 0.58, 1.15          # estimated glyph width and line height, as multiples of the font size
@@ -126,6 +126,68 @@ class PatcherTests(unittest.TestCase):
                 self.assertIn(dst, boxes)
                 self.assertLess(outlet, boxes[src]["numoutlets"], f"{boxes[src].get('text')} outlet {outlet}")
                 self.assertLess(inlet, boxes[dst]["numinlets"], f"{boxes[dst].get('text')} inlet {inlet}")
+
+    def view(self, setwidth):
+        """(rects by box id, hidden box ids, badge x) that the COMPACT/WIDE message boxes for `setwidth` apply."""
+        by_name = {b["varname"]: bid for bid, b in self.boxes.items() if "varname" in b}
+        lines = [(e["patchline"]["source"], e["patchline"]["destination"][0]) for e in self.patcher["lines"]]
+        width_msg = next(i for i, b in self.boxes.items() if b.get("text") == f"setwidth {setwidth}")
+        source = next(s for s, d in lines if d == width_msg)
+        siblings = [self.boxes[d]["text"] for s, d in lines if s == source]
+        script = next(t for t in siblings if t.startswith("script "))
+        badge = int(next(t for t in siblings if t.startswith("badge ")).split()[1])
+        rects, hidden = {}, set()
+        for part in script.split(", "):
+            words = part.split()
+            if words[1] == "sendbox":
+                self.assertEqual(words[3], "presentation_rect")
+                rects[by_name[words[2]]] = [float(v) for v in words[4:8]]
+            elif words[1] == "hide":
+                hidden.add(by_name[words[2]])
+        return rects, hidden, badge
+
+    def test_compact_view(self):
+        rects, hidden, badge = self.view(800)
+        boxes = list(self.boxes.values())
+        self.assertEqual(layout_problems(boxes, rects, hidden), [])
+        for b in boxes:
+            if b.get("presentation") and b["id"] not in hidden and not b.get("ignoreclick") and b["maxclass"] != "panel":
+                x, y, w, h = rects.get(b["id"], b["presentation_rect"])
+                self.assertLessEqual(x + w, 800, f"{b['maxclass']} {b.get('text', b.get('varname'))} past the edge")
+        diag = next(b["id"] for b in boxes if b.get("text") == "DIAGNOSTICS")
+        self.assertIn(diag, hidden)
+        joystick = next(b["id"] for b in boxes if b.get("filename") == "syntrx_joystick.js")
+        self.assertGreaterEqual(rects[joystick][2:], [140, 130])
+        bpm = next(b["id"] for b in boxes if b.get("varname") == "LiveBPM")
+        self.assertGreater(rects[bpm][0], 600, "SYNC stays at the right edge")
+        self.assertTrue(500 < badge + 112 <= 800 and badge > 0, "badge visible in the narrower device")
+
+    def test_wide_view_restores_the_built_layout(self):
+        rects, hidden, _ = self.view(1000)
+        self.assertEqual(hidden, set())
+        for bid, rect in rects.items():
+            self.assertEqual(rect, self.boxes[bid]["presentation_rect"])
+        compact_rects, compact_hidden, _ = self.view(800)
+        self.assertEqual(set(rects), set(compact_rects), "WIDE moves back every box COMPACT moves")
+        script = next(b["text"] for b in self.boxes.values() if b.get("text", "").startswith("script ") and "show" in b["text"])
+        self.assertEqual({p.split()[2] for p in script.split(", ") if p.split()[1] == "show"},
+                         {self.boxes[b]["varname"] for b in compact_hidden})
+
+    def test_view_and_perf_reapplied_on_load_from_stored_params(self):
+        lines = [(e["patchline"]["source"][0], e["patchline"]["destination"][0]) for e in self.patcher["lines"]]
+        deferlow = next(i for i, b in self.boxes.items() if b.get("text") == "deferlow")
+        stores = [d for s, d in lines if s == deferlow]
+        self.assertEqual(sorted(self.boxes[d]["text"] for d in stores), ["i", "i"])
+        for store in stores:
+            source = next(s for s, d in lines if d == store and s != deferlow)
+            param = self.boxes[source]["saved_attribute_attributes"]["valueof"]
+            self.assertEqual(param["parameter_invisible"], 1, "stored only: a view is not automation")
+            self.assertIn(param["parameter_longname"], {"Compact View", "Perf Window"})
+
+    def test_scripting_names_have_no_spaces(self):
+        names = [b["varname"] for b in self.boxes.values() if "varname" in b]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertFalse([n for n in names if " " in n])
 
     def test_perf_window(self):
         inner = self.perf["patcher"]

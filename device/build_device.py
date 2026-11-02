@@ -4,9 +4,11 @@
 Container: 'ampf' u32(4) 'mmmm' 'meta' u32(4) u32(0) 'ptch' u32(len) <patcher JSON> (unfrozen; syntrx_node.js,
 lib/ and bin/syntrx-midi must sit next to the .amxd). Edit this script, never the generated patcher.
 
-Presentation 1000x169, four sections (SYNTRX II panel language: near-black, white legends, red pin accent):
-MIDI (port/channel/CCs) | JOYSTICK + MOD/BEND | TRANSPORT (experimental) + CLOCK | DIAGNOSTICS | SYNC + KEYS, keyboard
-underneath, and a click-through overlay on top that greys the panel while the SYNTRX II is not reachable.
+Presentation 1000x169 (SYNTRX II panel language: near-black, white legends, red pin accent):
+MIDI (port/channel/CCs, PERF, COMPACT) | JOYSTICK + MOD/BEND | TRANSPORT (experimental) + CLOCK | DIAGNOSTICS |
+SYNC strip + KEYS, keyboard underneath, and a click-through overlay on top that greys the panel while the SYNTRX II is
+not reachable. COMPACT (800 px) hides DIAGNOSTICS and enlarges the joystick; PERF opens a floating window (subpatcher).
+Push banks are written into the patcher's parameter table. tests/device/test_patcher.py checks both views' geometry.
 """
 import json
 import os
@@ -15,6 +17,7 @@ import struct
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "SYNTRX II Controller"
 W, H = 1000, 169
+COMPACT_W = 800        # COMPACT view: DIAGNOSTICS hidden, a bigger joystick, SYNC still at the right edge
 FONT_BUMP = 2          # every label and control two points above its design size, for legibility in Live
 MIN_TEXT = 8.5         # readability floor (effective px): nothing smaller, in the device or the PERF window
 STATE_TEXT = 12        # state words (port status, unit state) are at least this big
@@ -33,6 +36,14 @@ FONT_BOLD = "Ableton Sans Bold"
 
 boxes, lines = [], []
 _count = [0]
+compact_rects = {}     # box id -> presentation rect in the COMPACT view (boxes not listed keep their WIDE rect)
+compact_hidden = []    # box ids hidden in the COMPACT view
+
+
+def compact(bid, rect):
+    """Records where box `bid` goes in the COMPACT view; returns the id."""
+    compact_rects[bid] = list(rect)
+    return bid
 
 
 def box(maxclass, rect, text=None, pres=None, **attrs):
@@ -70,6 +81,11 @@ def at(pres):
     return [pres[0], pres[1] + 700, pres[2], pres[3]]
 
 
+def script_name(name):
+    """A scripting name (varname) without spaces, so thispatcher "script sendbox" messages can address it."""
+    return "".join(name.split())
+
+
 def param(longname, shortname, ptype, automatable, **extra):
     """parameter_invisible: 0 = automated and stored, 1 = stored only."""
     v = {"parameter_longname": longname, "parameter_shortname": shortname, "parameter_type": ptype,
@@ -91,14 +107,14 @@ def panel(pres, color, border=0, radius=0):
 
 
 def number(pres, longname, shortname, lo, hi, initial, automatable):
-    return box("live.numbox", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+    return box("live.numbox", at(pres), pres=pres, varname=script_name(shortname), parameter_enable=1, numinlets=1, numoutlets=2,
                outlettype=["", "float"], fontsize=9, textcolor=WHITE, activebgcolor=DIM, bordercolor=OUTLINE,
                saved_attribute_attributes=param(longname, shortname, 1, automatable, parameter_mmin=lo, parameter_mmax=hi,
                                                 parameter_initial_enable=1, parameter_initial=[initial], parameter_unitstyle=0))
 
 
 def dial(pres, longname, shortname, initial=0):
-    return box("live.dial", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+    return box("live.dial", at(pres), pres=pres, varname=script_name(shortname), parameter_enable=1, numinlets=1, numoutlets=2,
                outlettype=["", "float"], showname=1, shownumber=1, fontsize=9, textcolor=WHITE,
                activedialcolor=WHITE, dialcolor=DIM, activeneedlecolor=RED, needlecolor=RED, panelcolor=SECTION,
                saved_attribute_attributes=param(longname, shortname, 1, True, parameter_mmin=0, parameter_mmax=127,
@@ -106,7 +122,7 @@ def dial(pres, longname, shortname, initial=0):
 
 
 def hslider(pres, longname, shortname, lo, hi, initial):
-    return box("live.slider", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=2,
+    return box("live.slider", at(pres), pres=pres, varname=script_name(shortname), parameter_enable=1, numinlets=1, numoutlets=2,
                outlettype=["", "float"], orientation=1, showname=0, shownumber=1, fontsize=8, textcolor=WHITE,
                activeslidercolor=WHITE, slidercolor=DIM, tribordercolor=OUTLINE,
                saved_attribute_attributes=param(longname, shortname, 1, True, parameter_mmin=lo, parameter_mmax=hi,
@@ -131,7 +147,7 @@ def toggle(pres, label, longname, initial, automatable=False, on=WHITE):
 
 
 def menu(pres, items, longname, shortname, initial, automatable=False):
-    return box("live.menu", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=3,
+    return box("live.menu", at(pres), pres=pres, varname=script_name(shortname), parameter_enable=1, numinlets=1, numoutlets=3,
                outlettype=["", "", "float"], fontsize=8.5, textcolor=WHITE, bgcolor=SECTION, activebgcolor=SECTION,
                bordercolor=OUTLINE, saved_attribute_attributes=param(longname, shortname, 2, automatable, parameter_enum=items,
                                                                     parameter_initial_enable=1, parameter_initial=[initial]))
@@ -142,6 +158,7 @@ def menu(pres, items, longname, shortname, initial, automatable=False):
 text("SYNTRX II", [10, 4, 120, 20], size=15, color=WHITE, bold=True)
 panel([152, 10, 8, 8], RED, radius=4)                                   # red matrix pin
 t_perf = toggle([10, 25, 52, 16], "PERF", "Perf Window", 0)            # floating PERF window (subpatcher below)
+t_compact = toggle([66, 25, 70, 16], "COMPACT", "Compact View", 0)      # 800 px view without DIAGNOSTICS
 text("OUT", [10, 46, 26, 13], size=8)
 port_menu = box("umenu", at([36, 44, 98, 18]), pres=[36, 44, 98, 18], varname="PortMenu", numinlets=1, numoutlets=3,
                 outlettype=["int", "", ""], fontsize=9, fontname=FONT, items=[], textcolor=WHITE,
@@ -163,19 +180,20 @@ b_off = button([94, 139, 78, 18], "NOTES OFF", "Notes Off")
 
 # --- section B: joystick + mod/bend (documented, manual p. 24/26)
 text("JOYSTICK · MODULATION", [186, 6, 180, 12], size=8, color=WHITE, bold=True)
-joystick = box("jsui", at([186, 20, 104, 82]), pres=[186, 20, 104, 82], filename="syntrx_joystick.js",
-               numinlets=1, numoutlets=2, outlettype=["", ""], border=0)
-text("JOY X", [296, 26, 34, 12], size=8)
-d_joyx = number([330, 24, 36, 16], "Joystick X", "JOY X", 0, 127, 0, automatable=True)
-text("JOY Y", [296, 46, 34, 12], size=8)
-d_joyy = number([330, 44, 36, 16], "Joystick Y", "JOY Y", 0, 127, 0, automatable=True)
-text("SHIFT = FINE\nDBL-CLICK = MID", [296, 66, 74, 24], size=6.5)
-text("MOD", [186, 103, 28, 12], size=8)
-s_mod = hslider([214, 103, 150, 14], "Mod Wheel", "Mod", 0, 127, 0)
-text("BEND", [186, 119, 28, 12], size=8)
-s_bend = hslider([214, 119, 150, 14], "Pitch Bend", "Bend", -8192, 8191, 0)
+joystick = compact(box("jsui", at([186, 20, 104, 82]), pres=[186, 20, 104, 82], filename="syntrx_joystick.js",
+                       numinlets=1, numoutlets=2, outlettype=["", ""], border=0), [186, 20, 140, 134])
+compact(text("JOY X", [296, 26, 34, 12], size=8), [332, 26, 34, 12])
+d_joyx = compact(number([330, 24, 36, 16], "Joystick X", "JOY X", 0, 127, 0, automatable=True), [366, 24, 36, 16])
+compact(text("JOY Y", [296, 46, 34, 12], size=8), [332, 46, 34, 12])
+d_joyy = compact(number([330, 44, 36, 16], "Joystick Y", "JOY Y", 0, 127, 0, automatable=True), [366, 44, 36, 16])
+compact(text("SHIFT = FINE\nDBL-CLICK = MID", [296, 66, 74, 24], size=6.5), [332, 66, 74, 24])
+compact(text("MOD", [186, 103, 28, 12], size=8), [332, 94, 28, 12])
+s_mod = compact(hslider([214, 103, 150, 14], "Mod Wheel", "Mod", 0, 127, 0), [332, 108, 74, 14])
+compact(text("BEND", [186, 119, 28, 12], size=8), [332, 126, 28, 12])
+s_bend = compact(hslider([214, 119, 150, 14], "Pitch Bend", "Bend", -8192, 8191, 0), [332, 140, 74, 14])
 
 # --- section C: transport (experimental) + clock
+section_c = len(boxes)
 text("TRANSPORT", [382, 6, 70, 12], size=8, color=WHITE, bold=True)
 text("EXPERIMENTAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
 b_start = button([382, 20, 66, 30], "START", "Start", size=11, automatable=True)
@@ -191,6 +209,7 @@ t_clockss = toggle([506, 87, 82, 16], "START/STOP", "Clock Start Stop", 1, autom
 clock_txt = text("Clock: OFF", [382, 105, 210, 28], size=8)
 
 # --- section D: diagnostics
+section_d = len(boxes)
 text("DIAGNOSTICS", [606, 6, 120, 12], size=8, color=WHITE, bold=True)
 diag_rows = {}
 for i, (key, label) in enumerate([("out", "OUT"), ("ch", "CH"), ("msg", "LAST"), ("time", "TIME"), ("send", "SEND"), ("hw", "HW")]):
@@ -201,6 +220,7 @@ for i, (key, label) in enumerate([("out", "OUT"), ("ch", "CH"), ("msg", "LAST"),
 log_txt = text("", [606, 124, 226, 40], size=7.5)
 
 # --- section E: SYNC with Live + computer-keyboard play (syntrx_sync.js, syntrx_keys.js)
+section_e = len(boxes)
 # shared strip order: [RUN lamp] [BPM] [SYNC BPM] [SYNC RUN] [RESYNC] [bar.beat] [unit-state word]
 run_lamp = panel([846, 6, 12, 12], SECTION, border=2, radius=6)        # coloured by syntrx_strip.js (Live playing)
 text("SYNC", [862, 4, 40, 14], size=8, color=WHITE, bold=True)
@@ -219,6 +239,8 @@ t_keys = toggle([846, 126, 50, 16], "KEYS", "Computer Keys", 0, on=GREEN)
 text("SHIFT+ENTER", [900, 128, 90, 12], size=6.5)
 keys_txt = text("KEYS off", [846, 145, 144, 20], size=6.5)
 
+section_end = len(boxes)
+
 # --- keyboard
 keyboard = box("kslider", at([180, 137, 416, 28]), pres=[180, 137, 416, 28], numinlets=2, numoutlets=2,
                outlettype=["int", "int"], offset=48, range=37, mode=0, whitekeycolor=WHITE, blackkeycolor=BG,
@@ -229,9 +251,31 @@ overlay = box("jsui", at([0, 0, W, H]), pres=[0, 0, W, H], filename="syntrx_link
               outlettype=["", ""], border=0, ignoreclick=1, varname="LinkOverlay")
 
 # --- section backgrounds (emitted last in the box list: Max draws the FIRST box on top)
-for rect in ([4, 2, 172, 165], [180, 2, 192, 132], [376, 2, 220, 132], [600, 2, 236, 165], [840, 2, 156, 165]):
+panel_a, panel_b, panel_c, panel_d, panel_e = [
     panel(rect, SECTION, border=1, radius=3)
+    for rect in ([4, 2, 172, 165], [180, 2, 192, 132], [376, 2, 220, 132], [600, 2, 236, 165], [840, 2, 156, 165])]
 panel([0, 0, W, H], BG)
+
+# COMPACT view: DIAGNOSTICS hidden; the joystick section grows by COMPACT_GROW (taller, mod/bend beside it) and pushes
+# TRANSPORT right; SYNC moves left into the freed space, so it stays at the right edge of the narrower device.
+COMPACT_GROW = 40
+SYNC_SHIFT = COMPACT_W - W
+
+
+def shifted(bid, dx):
+    rect = next(b["box"]["presentation_rect"] for b in boxes if b["box"]["id"] == bid)
+    compact(bid, [rect[0] + dx, rect[1], rect[2], rect[3]])
+
+
+ids = [b["box"]["id"] for b in boxes]
+for bid in ids[section_c:section_d] + [panel_c]:
+    shifted(bid, COMPACT_GROW)
+for bid in ids[section_e:section_end] + [panel_e]:
+    shifted(bid, SYNC_SHIFT)
+compact_hidden.extend(ids[section_d:section_e] + [panel_d])
+compact(panel_b, [180, 2, 192 + COMPACT_GROW, 163])
+compact(keyboard, [376 + COMPACT_GROW, 137, 220, 28])
+BADGE_X = {"wide": 720, "compact": 494}      # NOT CONNECTED badge: DIAGNOSTICS header / TRANSPORT header
 
 # ============================== logic ==============================
 node = obj("node.script syntrx_node.js @autostart 1 @watch 0", 20, 300, 1, 2, w=320)
@@ -501,9 +545,9 @@ perf = box("newobj", [2200, 300, 60, 22], "p perf", numinlets=2, numoutlets=1, o
 perf_ctl = obj("pcontrol", 2200, 270, 1, 1)
 line(perf_ctl, perf, 0, 0)
 perf_open = obj("route 0 1", 2200, 180, 2, 3)
-perf_store = obj("f", 2300, 150, 2, 1, ["float"])
-line(t_perf, perf_open)
+perf_store = obj("i", 2300, 150, 2, 1, ["int"])       # int: [route 0 1] would not match a float 1.
 line(t_perf, perf_store)
+line(perf_store, perf_open)
 close_msg = msg("close", 2200, 210)
 line(perf_open, close_msg, 0)
 line(close_msg, perf_ctl)
@@ -518,7 +562,6 @@ line(open_msg, perf_ctl)
 reopen = obj("deferlow", 2300, 120, 1, 1)        # on load, after Live has built the device
 line(this_device, reopen)
 line(reopen, perf_store)
-line(perf_store, perf_open)
 
 for src, outlet, selector, x in [(redraw_x, 0, "joy", 2400), (redraw_y, 0, "joy", 2400), (sync, 1, "bpm", 2480),
                                  (sync, 3, "strip", 2560), (keys, 2, "keys", 2640)]:
@@ -540,6 +583,39 @@ line(keys_toggle, keys)
 perf_off = msg("0", 2520, 370)
 line(from_perf, perf_off, 6)
 line(perf_off, t_perf)
+
+# ============================== COMPACT / WIDE ==============================
+# thispatcher scripting moves/hides the boxes, "setwidth" resizes the device in Live. Live does not save the width,
+# so the stored "Compact View" parameter is re-applied (deferred) on load.
+by_id = {b["box"]["id"]: b["box"] for b in boxes}
+for bid in list(compact_rects) + compact_hidden:
+    by_id[bid].setdefault("varname", f"layout{bid.split('-')[1]}")
+
+
+def layout_message(view):
+    """One message box that puts every movable box where `view` ('wide' or 'compact') wants it."""
+    parts = []
+    for bid, rect in compact_rects.items():
+        r = rect if view == "compact" else by_id[bid]["presentation_rect"]
+        parts.append(f"script sendbox {by_id[bid]['varname']} presentation_rect {r[0]} {r[1]} {r[2]} {r[3]}")
+    verb = "hide" if view == "compact" else "show"
+    parts += [f"script {verb} {by_id[bid]['varname']}" for bid in compact_hidden]
+    return ", ".join(parts)
+
+
+layout = obj("thispatcher", 2700, 300, 1, 2)
+view_store = obj("i", 2700, 180, 2, 1, ["int"])
+view_pick = obj("route 0 1", 2700, 210, 2, 3)
+line(t_compact, view_store)
+line(view_store, view_pick)
+line(reopen, view_store)
+for outlet, view, width in [(0, "wide", W), (1, "compact", COMPACT_W)]:
+    for row, (message, target) in enumerate([(layout_message(view), layout), (f"setwidth {width}", this_device),
+                                             (f"badge {BADGE_X[view]}", overlay)]):
+        m = box("message", [2700 + outlet * 300, 240 + row * 25, 280, 22], message, numinlets=2, numoutlets=1,
+                outlettype=[""])
+        line(view_pick, m, outlet)
+        line(m, target)
 
 text(f"{NAME} — generated by device/build_device.py; edit that script, not this patcher.", [20, 260, 600, 14], size=9)
 del boxes[-1]["box"]["presentation"], boxes[-1]["box"]["presentation_rect"]
