@@ -15,6 +15,8 @@ actually been tested on the hardware.
 | `helper/Sources/` | `syntrx-midi`, a Swift CoreMIDI bridge (JSON lines over stdin/stdout). It owns the port, validates every message, and runs the THRU echo check, the flywheel clock and the per-port clock lock |
 | `device/syntrx_node.js` | Node for Max entry point (wiring only) |
 | `device/syntrx_joystick.js` | The 3D joystick (`jsui`): drawn after the hardware (black bezel with four screws, recessed bowl, chrome pivot, black grip); drag to move, Shift = fine, double-click = center. It drives the automatable `Joystick X/Y` number boxes, which redraw it on automation |
+| `device/syntrx_sync.js` | SYNC column: the BPM box is Live's tempo (two-way while **SYNC BPM** is on); **SYNC RUN** sends Start/Continue/Stop with Live's play/stop (off by default: Clock = Device or Live's port Sync already do); **RESYNC** sends Stop + Start on Live's next bar (Stop at once while stopped). Both transport features are EXPERIMENTAL like the START/STOP buttons |
+| `device/syntrx_keys.js` | **KEYS**: Shift + Enter (or the KEYS button) turns the computer keyboard into a note keyboard with Live's layout (A W S E D F T G Y H U J K O L P ; '), Z / X octave; a note lasts as long as its key is held. Typed keys reach the device only while it has focus |
 | `device/lib/` | Device logic (`device.js`), helper client, track-MIDI filter, transport test log, constants (`config.js`) |
 | `device/build_device.py` | Generates the patcher and `SYNTRX II Controller.amxd`. **Edit this, never the patcher** |
 | `tests/` | Helper unit tests, a virtual-port integration test, Node tests, patcher structure tests |

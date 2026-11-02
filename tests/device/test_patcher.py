@@ -107,8 +107,11 @@ class PatcherTests(unittest.TestCase):
             text = box.get("text", "")
             if box["maxclass"] == "newobj" and text.startswith("prepend ") and box["id"] in to_node:
                 sent.add(text.split()[1])
-            if box["maxclass"] == "message" and not text.startswith(("property", "path")):
+            if box["maxclass"] == "message" and box["id"] in to_node:
                 sent.add(text.split()[0])
+        for js in ("syntrx_sync.js", "syntrx_keys.js"):                 # js objects wired straight into node
+            with open(os.path.join(DEVICE, js)) as f:
+                sent |= set(re.findall(r'outlet\(0, "(\w+)"', f.read()))
         self.assertEqual(sent - handlers, set(), "patcher sends a message Node does not handle")
         self.assertEqual(handlers - sent, set(), "Node handler never reached from the patcher")
 

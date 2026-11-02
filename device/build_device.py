@@ -13,7 +13,8 @@ import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "SYNTRX II Controller"
-W, H = 840, 169
+W, H = 1000, 169
+FONT_BUMP = 2          # every label and control two points above its design size, for legibility in Live
 BG = [0.09, 0.09, 0.09, 1.0]
 SECTION = [0.13, 0.13, 0.13, 1.0]
 OUTLINE = [0.32, 0.32, 0.32, 1.0]
@@ -38,6 +39,8 @@ def box(maxclass, rect, text=None, pres=None, **attrs):
     if pres:
         b["presentation"] = 1
         b["presentation_rect"] = list(pres)
+    if "fontsize" in attrs:
+        attrs["fontsize"] += FONT_BUMP
     b.update(attrs)
     boxes.append({"box": b})
     return bid
@@ -70,6 +73,7 @@ def param(longname, shortname, ptype, automatable, **extra):
 
 
 def text(content, pres, size=8.5, color=GRAY, bold=False, **attrs):
+    pres = [pres[0], pres[1], pres[2], max(pres[3], size + FONT_BUMP + 3)]
     return box("comment", at(pres), content, pres=pres, fontsize=size, fontname=FONT_BOLD if bold else FONT,
                textcolor=color, numinlets=1, numoutlets=0, **attrs)
 
@@ -130,20 +134,20 @@ def menu(pres, items, longname, shortname, initial):
 # --- section A: MIDI connection
 text("SYNTRX II", [10, 4, 120, 20], size=15, color=WHITE, bold=True)
 panel([152, 10, 8, 8], RED, radius=4)                                   # red matrix pin
-text("MIDI CONTROLLER", [10, 23, 150, 12], size=8)
+text("MIDI CONTROLLER", [10, 24, 150, 12], size=8)
 text("OUTPUT", [10, 39, 60, 12], size=8)
 port_menu = box("umenu", at([10, 52, 122, 18]), pres=[10, 52, 122, 18], varname="PortMenu", numinlets=1, numoutlets=3,
                 outlettype=["int", "", ""], fontsize=9, fontname=FONT, items=[], textcolor=WHITE,
                 bgfillcolor_type="color", bgfillcolor_color=SECTION, arrowcolor=GRAY)
 b_refresh = button([136, 52, 36, 18], "SCAN", "Refresh Ports", size=8, on=GRAY)
 status_txt = text("MIDI port: starting…", [10, 72, 164, 14], size=9, color=WHITE, bold=True)
-text("CH", [10, 92, 22, 12], size=8)
+text("CH", [10, 92, 20, 12], size=8)
 n_channel = number([30, 90, 36, 16], "MIDI Channel", "Channel", 1, 16, 1, automatable=False)
 text("VEL", [84, 92, 22, 12], size=8)
 n_velocity = number([106, 90, 36, 16], "Velocity", "Velocity", 1, 127, 100, automatable=True)
-text("CC X", [10, 111, 24, 12], size=8)
+text("CC X", [10, 111, 26, 12], size=8)
 n_ccx = number([36, 109, 36, 16], "Joystick X CC", "CC X", 0, 127, 70, automatable=False)
-text("CC Y", [84, 111, 24, 12], size=8)
+text("CC Y", [84, 111, 26, 12], size=8)
 n_ccy = number([110, 109, 36, 16], "Joystick Y CC", "CC Y", 0, 127, 71, automatable=False)
 t_track = toggle([10, 129, 78, 15], "TRACK MIDI", "Track MIDI", 1)
 t_thru = toggle([94, 129, 78, 15], "PASS THRU", "Pass Thru", 0)
@@ -158,22 +162,22 @@ text("JOY X", [296, 26, 34, 12], size=8)
 d_joyx = number([330, 24, 36, 16], "Joystick X", "JOY X", 0, 127, 0, automatable=True)
 text("JOY Y", [296, 46, 34, 12], size=8)
 d_joyy = number([330, 44, 36, 16], "Joystick Y", "JOY Y", 0, 127, 0, automatable=True)
-text("DRAG · SHIFT FINE\nDBL-CLICK CENTER", [296, 66, 74, 24], size=7)
+text("SHIFT = FINE\nDBL-CLICK = MID", [296, 66, 74, 24], size=6)
 text("MOD", [186, 103, 28, 12], size=8)
 s_mod = hslider([214, 103, 150, 13], "Mod Wheel", "Mod", 0, 127, 0)
 text("BEND", [186, 119, 28, 12], size=8)
 s_bend = hslider([214, 119, 150, 13], "Pitch Bend", "Bend", -8192, 8191, 0)
 
 # --- section C: transport (experimental) + clock
-text("TRANSPORT", [382, 6, 90, 12], size=8, color=WHITE, bold=True)
-text("EXPERIMENTAL · NOT IN MANUAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
+text("TRANSPORT", [382, 6, 70, 12], size=8, color=WHITE, bold=True)
+text("EXPERIMENTAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
 b_start = button([382, 20, 66, 30], "START", "Start", size=11)
 b_cont = button([452, 20, 66, 30], "CONTINUE", "Continue", size=10)
 b_stop = button([522, 20, 66, 30], "STOP", "Stop", size=11)
 t_testmode = toggle([382, 54, 66, 15], "TEST MODE", "Test Mode", 0)
 b_yes = button([452, 54, 66, 15], "RESPONDED", "Responded", size=8, on=WHITE)
 b_no = button([522, 54, 66, 15], "NO RESPONSE", "No Response", size=8, on=WHITE)
-verdict_txt = text("FA untested · FB untested · FC untested", [382, 71, 210, 12], size=8)
+verdict_txt = text("FA untested · FB untested · FC untested", [382, 71, 210, 12], size=7)
 text("CLOCK", [382, 89, 34, 12], size=8, color=WHITE, bold=True)
 m_clock = menu([418, 87, 82, 15], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0)
 t_clockss = toggle([506, 87, 82, 15], "START/STOP", "Clock Start Stop", 1)
@@ -189,13 +193,28 @@ for i, (key, label) in enumerate([("out", "OUT"), ("ch", "CH"), ("msg", "LAST"),
     diag_rows[key] = text("—", [636, y, 196, height], size=8, color=WHITE)
 log_txt = text("", [606, 124, 226, 40], size=7.5)
 
+# --- section E: SYNC with Live + computer-keyboard play (syntrx_sync.js, syntrx_keys.js)
+text("SYNC", [846, 6, 60, 12], size=8, color=WHITE, bold=True)
+bpm_box = box("flonum", at([846, 20, 82, 24]), pres=[846, 20, 82, 24], varname="LiveBPM", numinlets=1, numoutlets=2,
+              outlettype=["", "bang"], fontsize=14, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
+              numdecimalplaces=1, textcolor=WHITE, bgcolor=SECTION, tricolor=RED)
+text("BPM\n(LIVE)", [932, 20, 60, 24], size=7)
+t_syncbpm = toggle([846, 48, 70, 15], "SYNC BPM", "Sync BPM", 1)
+t_syncrun = toggle([920, 48, 70, 15], "SYNC RUN", "Sync Run", 0)
+b_resync = button([846, 66, 144, 17], "RESYNC", "Resync", size=9)
+text("RESYNC / RUN: EXPERIMENTAL", [846, 85, 150, 12], size=6.5, color=RED, bold=True)
+sync_txt = text("SYNC RUN off", [846, 98, 150, 22], size=7)
+text("KEYS", [846, 122, 32, 12], size=8, color=WHITE, bold=True)
+t_keys = toggle([880, 121, 50, 15], "KEYS", "Computer Keys", 0)
+keys_txt = text("KEYS off · Shift+Enter", [846, 138, 150, 26], size=7)
+
 # --- keyboard
 keyboard = box("kslider", at([180, 137, 416, 28]), pres=[180, 137, 416, 28], numinlets=2, numoutlets=2,
                outlettype=["int", "int"], offset=48, range=37, mode=0, whitekeycolor=WHITE, blackkeycolor=BG,
                hkeycolor=RED, selectioncolor=RED)
 
 # --- section backgrounds (emitted last in the box list: Max draws the FIRST box on top)
-for rect in ([4, 2, 172, 165], [180, 2, 192, 132], [376, 2, 220, 132], [600, 2, 236, 165]):
+for rect in ([4, 2, 172, 165], [180, 2, 192, 132], [376, 2, 220, 132], [600, 2, 236, 165], [840, 2, 156, 165]):
     panel(rect, SECTION, border=1, radius=3)
 panel([0, 0, W, H], BG)
 
@@ -325,6 +344,37 @@ metro = obj("metro 4n @quantize 4n @active 1", 1300, 390, 2, 1, ["bang"], w=220)
 beat_msg = msg("beat", 1300, 420)
 line(metro, beat_msg)
 line(beat_msg, node)
+
+# SYNC: tempo both ways, Start/Stop with Live, RESYNC on the next bar; all transport goes through node
+sync = obj("js syntrx_sync.js", 1500, 300, 1, 3, w=120)
+sync_init = msg("init", 1500, 270)
+line(lom, sync_init, 0)
+line(sync_init, sync)
+line(sync, node, 0)
+line(sync, bpm_box, 1)
+line(sync, sync_txt, 2)
+for src, sel, x in [(t_syncbpm, "link", 1500), (t_syncrun, "run", 1580), (bpm_box, "bpm", 1660), (obs_play, "playing", 1740)]:
+    p = obj(f"prepend {sel}", x, 340, 1, 1)
+    line(src, p)
+    line(p, sync)
+resync_on = obj("route 1", 1820, 340, 2, 2)
+line(b_resync, resync_on)
+resync_msg = msg("realign", 1820, 370)
+line(resync_on, resync_msg)
+line(resync_msg, sync)
+
+# KEYS: computer keyboard as a note keyboard (only while the device has focus); Shift + Enter toggles it
+keys = obj("js syntrx_keys.js", 1500, 480, 1, 3, w=120)
+line(keys, node, 0)
+line(keys, t_keys, 1)
+line(keys, keys_txt, 2)
+key_down = obj("key", 1500, 420, 0, 4, ["int", "int", "int", "int"])
+key_up = obj("keyup", 1580, 420, 0, 4, ["int", "int", "int", "int"])
+mods = obj("modifiers 30", 1660, 420, 1, 5, ["int"] * 5, w=90)
+for src, sel, x in [(key_down, "keydown", 1500), (key_up, "keyup", 1580), (mods, "shift", 1660), (t_keys, "mode", 1760)]:
+    p = obj(f"prepend {sel}", x, 450, 1, 1)
+    line(src, p)
+    line(p, keys)
 
 text(f"{NAME} — generated by device/build_device.py; edit that script, not this patcher.", [20, 260, 600, 14], size=9)
 del boxes[-1]["box"]["presentation"], boxes[-1]["box"]["presentation_rect"]
