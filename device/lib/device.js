@@ -2,6 +2,7 @@
 // Status wording is deliberate: a port being present is "MIDI Port Connected", never "SYNTRX Online" — the
 // SYNTRX II has no MIDI out, so the synth itself can never confirm anything.
 const { TrackMidiParser } = require('./midi_parser');
+const { LinkMonitor } = require('./link_monitor');
 
 class Device {
     /**
@@ -24,8 +25,9 @@ class Device {
             channel: config.DEFAULT_CHANNEL, velocity: config.DEFAULT_VELOCITY,
             ccX: config.DEFAULT_CC_X, ccY: config.DEFAULT_CC_Y,
             sentValues: {}, testMode: false, clockMode: 'off', clockTransport: true,
-            playing: false, tempo: 120, clockStarted: false, trackMidi: true, foreignClock: false,
+            playing: false, tempo: 120, clockStarted: false, trackMidi: true, foreignClock: false, link: null,
         };
+        this.link = new LinkMonitor(config.LINK_ECHO_WINDOW_MS);
         this.echoTimer = null;
         this.testNoteTimer = null;
     }
@@ -175,6 +177,20 @@ class Device {
         else if (message.type === 'bend') this.helper.send({ cmd: 'bend', channel: this.state.channel, value: message.value });
     }
 
+    /**
+     * Every LINK_PROBE_MS: reports the link state (outlet only on change), then probes for the next tick.
+     * @returns {string} the LinkMonitor state, for the link file
+     */
+    linkTick() {
+        const state = this.link.state(this.clock.now());
+        if (state !== this.state.link) {
+            this.state.link = state;
+            this.outlet('link', state);
+        }
+        if (this.state.selected) this.helper.send({ cmd: 'probe' });
+        return state;
+    }
+
     // ---------- events from the helper ----------
 
     helperEvent(event) {
@@ -187,7 +203,9 @@ class Device {
             case 'clock': return this.showClock(event);
             case 'foreign': return this.diag('hw', `Foreign message on the THRU input: ${event.text}`);
             case 'error': return this.log(`Helper: ${event.msg}`);
-            case 'exit': return this.status('MIDI helper stopped — restarting');
+            case 'exit':
+                this.link.setPort({ online: false }, this.clock.now());
+                return this.status('MIDI helper stopped — restarting');
             default: return undefined;
         }
     }
@@ -200,8 +218,9 @@ class Device {
         if (index >= 0) this.outlet('portmenu', 'set', index);
     }
 
-    showSelected({ name, uid, online, echoInput }) {
+    showSelected({ name, uid, online, echoInput, assignedTo }) {
         this.state.selected = online ? { name, uid } : null;
+        this.link.setPort({ uid, online, echoInput, assignedTo }, this.clock.now());
         if (!name) return this.status('No MIDI port selected');
         this.status(online ? 'MIDI Port Connected' : 'MIDI Port Offline');
         this.diag('out', online ? name : `${name} (offline)`);
@@ -225,6 +244,7 @@ class Device {
     }
 
     showEcho({ text, ms }) {
+        this.link.echo(this.clock.now());
         if (text !== this.awaitingEcho) return;
         this.clock.clearTimeout(this.echoTimer);
         this.awaitingEcho = null;

@@ -38,6 +38,7 @@ enum Action: Equatable {
     case allNotesOff
     case beat(bpm: Double, sendStart: Bool)
     case clockStop(sendStop: Bool)
+    case probe
     case quit
 
     /// Parses and validates one command; nothing invalid gets past this point.
@@ -66,7 +67,7 @@ enum Action: Equatable {
                                                    value: try need(command.value, "value")).validated())
         case "realtime":
             let name = try need(command.type, "type")
-            guard let kind = Realtime(rawValue: name), kind != .clock else {
+            guard let kind = Realtime(rawValue: name), Realtime.transport.contains(kind) else {
                 throw CommandError.invalid("realtime type must be start, continue or stop")
             }
             return .send(.realtime(kind))
@@ -76,6 +77,7 @@ enum Action: Equatable {
             guard Config.tempoRange.contains(bpm) else { throw CommandError.invalid("bpm \(bpm) outside \(Config.tempoRange)") }
             return .beat(bpm: bpm, sendStart: command.start ?? false)
         case "clockStop": return .clockStop(sendStop: command.stop ?? false)
+        case "probe": return .probe
         case "quit": return .quit
         default: throw CommandError.unknown(command.cmd)
         }

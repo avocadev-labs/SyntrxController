@@ -5,6 +5,7 @@ const { Device } = require('./lib/device');
 const { HelperClient } = require('./lib/helper_client');
 const { TransportLog } = require('./lib/transport_log');
 const { NodeLog } = require('./lib/node_log');
+const { LinkFile } = require('./lib/link_file');
 
 const nodeLog = new NodeLog(config.SUPPORT_DIR, config.NODE_LOG_MAX_BYTES);
 // A rejected outlet() would reach Node for Max's unhandledRejection handler, which shuts the script down: catch it.
@@ -13,13 +14,14 @@ const outlet = (...atoms) => {
     maxApi.outlet(...atoms).catch((error) => nodeLog.write('ERR', `outlet ${atoms[0]}: ${error.message}`));
 };
 const helper = new HelperClient(config.HELPER, (event) => {
-    if (event.ev !== 'clock') nodeLog.write('EV', event);
+    if (event.ev !== 'clock' && !event.probe) nodeLog.write('EV', event);
     device.helperEvent(event);
 }, {
     restartLimit: config.HELPER_RESTART_LIMIT,
     log: (text) => { nodeLog.write('ERR', text); maxApi.post(text); },
 });
 const device = new Device({ outlet, helper, transportLog: new TransportLog(config.SUPPORT_DIR), config });
+const linkFile = new LinkFile(config.LINK_DIR);
 
 const handlers = {
     refresh: () => device.refresh(),
@@ -46,15 +48,17 @@ const handlers = {
     tempo: (bpm) => device.tempo(bpm),
     beat: () => device.beat(),
     midi: (byte) => device.trackByte(byte),
+    linkid: (token) => linkFile.setId(token),
 };
 for (const [name, handler] of Object.entries(handlers)) {
     maxApi.addHandler(name, (...args) => {
-        if (name !== 'midi' && name !== 'beat') nodeLog.write('IN', name, args);
+        if (name !== 'midi' && name !== 'beat' && name !== 'linkid') nodeLog.write('IN', name, args);
         handler(...args);
     });
 }
 
-process.on('exit', () => helper.stop());
+const linkTimer = setInterval(() => linkFile.write(device.linkTick(), Date.now()), config.LINK_PROBE_MS);
+process.on('exit', () => { clearInterval(linkTimer); linkFile.remove(); helper.stop(); });
 maxApi.registerShutdownHook?.(() => helper.stop());
 helper.start();
 device.showClockMode();

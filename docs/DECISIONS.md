@@ -12,3 +12,10 @@
   exists.
 - **Program Change, Bank Select and SysEx are filtered out of track MIDI**, based on what the firmware does
   (docs/SYNTRX_MIDI.md).
+- **Link state reaches the panel through a file, not only Node outlets.** Node -> patch outlet messages were unreliable
+  in Live, so node rewrites `/private/tmp/syntrx-controller/link-<instance>.json` every probe and the overlay jsui polls
+  it (Max js `File`); the direct `link` outlet is a bonus. `/private/tmp` because Max js cannot read `$HOME`, and the
+  device folder is off limits (Live hot-restarts devices when files there change).
+- **Presence probe = Active Sensing (FE).** The firmware's realtime handler only acts on F8/FA/FB/FC; FE is not SysEx
+  (F7 re-dispatches the previous message) and, unlike a spare CC, Live does not record or map it when the THRU echo
+  re-enters Live. Any THRU echo counts, not only the probe's.

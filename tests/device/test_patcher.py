@@ -19,7 +19,8 @@ AMXD = os.path.join(DEVICE, "SYNTRX II Controller.amxd")
 IO = {"live.observer": (2, 2), "live.path": (1, 3), "live.thisdevice": (1, 3), "node.script": (1, 2), "umenu": (1, 3),
       "kslider": (2, 2), "pattr": (1, 3), "midiin": (1, 1), "midiout": (1, 0), "live.text": (1, 2), "live.dial": (1, 2),
       "live.slider": (1, 2), "live.numbox": (1, 2), "live.menu": (1, 3), "metro": (2, 1), "message": (2, 1),
-      "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1)}
+      "comment": (1, 0), "panel": (1, 0), "f": (2, 1), "prepend": (1, 1), "gate": (2, 1), "pack": (2, 1),
+      "midiinfo": (2, 1)}
 
 
 def load():
@@ -80,6 +81,19 @@ class PatcherTests(unittest.TestCase):
         first_panel = kinds.index("panel")
         self.assertTrue(all(k == "panel" for k in kinds[first_panel:]), "panels must be last in boxes")
 
+    def test_link_overlay_on_top_and_click_through(self):
+        first = self.patcher["boxes"][0]["box"]
+        self.assertEqual(first.get("filename"), "syntrx_link.js", "overlay must be the first box (drawn on top)")
+        self.assertEqual(first["ignoreclick"], 1, "controls under the overlay stay usable")
+        self.assertEqual(first["presentation_rect"], [0, 0, self.patcher["devicewidth"], 169], "overlay covers the device")
+
+    def test_link_dir_matches_node(self):
+        with open(os.path.join(DEVICE, "syntrx_link.js")) as f:
+            overlay = re.search(r'var LINK_DIR = "([^"]+)"', f.read()).group(1)
+        with open(os.path.join(DEVICE, "lib", "config.js")) as f:
+            node = re.search(r"LINK_DIR: '([^']+)'", f.read()).group(1)
+        self.assertEqual(overlay, node)
+
     def test_parameter_names_unique_and_typed(self):
         names = [b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b in self.boxes.values() if b.get("parameter_enable")]
         self.assertEqual(len(names), len(set(names)))
@@ -109,7 +123,7 @@ class PatcherTests(unittest.TestCase):
                 sent.add(text.split()[1])
             if box["maxclass"] == "message" and box["id"] in to_node:
                 sent.add(text.split()[0])
-        for js in ("syntrx_sync.js", "syntrx_keys.js"):                 # js objects wired straight into node
+        for js in ("syntrx_sync.js", "syntrx_keys.js", "syntrx_link.js"):                 # js objects wired straight into node
             with open(os.path.join(DEVICE, js)) as f:
                 sent |= set(re.findall(r'outlet\(0, "(\w+)"', f.read()))
         self.assertEqual(sent - handlers, set(), "patcher sends a message Node does not handle")

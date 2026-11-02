@@ -59,7 +59,7 @@ Thread.sleep(forTimeInterval: 0.5)
 let helper = Process()
 helper.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let lockDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("syntrx-it-\(getpid())")
-helper.environment = ["SYNTRX_SUPPORT_DIR": lockDirectory.path]
+helper.environment = ["SYNTRX_SUPPORT_DIR": lockDirectory.path, "SYNTRX_IDENTITY_DOMAIN": "\(tag).identity"]
 let stdinPipe = Pipe(), stdoutPipe = Pipe()
 helper.standardInput = stdinPipe
 helper.standardOutput = stdoutPipe
@@ -110,14 +110,23 @@ check(eventsNamed("sent").count == expected.count && eventsNamed("sent").allSati
 check(eventsNamed("echo").count == expected.count, "every message seen as THRU echo (\(eventsNamed("echo").count))")
 check(bystanderHits == 0, "bystander port received nothing")
 
+// 2b. Presence probe: Active Sensing on the selected port only, not reported as "sent", its echo flagged.
+resetCapture()
+send(#"{"cmd":"probe"}"#); wait(0.3)
+check(capturedBytes() == [[0xFE]], "probe sends Active Sensing (got \(capturedBytes()))")
+check(eventsNamed("sent").isEmpty, "probe is not reported as a sent message")
+check(eventsNamed("echo").last?["probe"] as? Bool == true, "probe echo is flagged")
+check(bystanderHits == 0, "bystander port received no probe")
+
 // 3. Invalid input never reaches the wire.
 resetCapture()
 send(#"{"cmd":"cc","channel":1,"controller":70,"value":300}"#)
 send(#"{"cmd":"note","channel":0,"note":60,"velocity":100}"#)
 send(#"{"cmd":"sysex"}"#)
+send(#"{"cmd":"realtime","type":"activeSensing"}"#)
 wait(0.3)
 check(capturedBytes().isEmpty, "invalid commands sent nothing")
-check(eventsNamed("error").count == 3, "three errors reported")
+check(eventsNamed("error").count == 4, "four errors reported")
 
 // 4. Held notes are released by allNotesOff.
 resetCapture()

@@ -2,7 +2,7 @@ import Foundation
 
 /// MIDI system realtime messages the controller may send.
 enum Realtime: String, CaseIterable {
-    case clock, start, `continue`, stop
+    case clock, start, `continue`, stop, activeSensing
 
     var status: UInt8 {
         switch self {
@@ -10,8 +10,12 @@ enum Realtime: String, CaseIterable {
         case .start: return 0xFA
         case .continue: return 0xFB
         case .stop: return 0xFC
+        case .activeSensing: return 0xFE
         }
     }
+
+    /// Transport messages a "realtime" command may request; clock and the presence probe belong to the helper.
+    static let transport: Set<Realtime> = [.start, .continue, .stop]
 }
 
 enum MidiMessageError: Error, Equatable, CustomStringConvertible {

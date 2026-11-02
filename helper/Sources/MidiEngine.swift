@@ -72,6 +72,7 @@ final class MidiEngine {
         case .allNotesOff: releaseHeldNotes()
         case let .beat(bpm, sendStart): beat(bpm: bpm, sendStart: sendStart)
         case let .clockStop(sendStop): stopClock(sendStop: sendStop)
+        case .probe: probe()
         case .quit:
             stopClock(sendStop: false)
             releaseHeldNotes()
@@ -94,6 +95,12 @@ final class MidiEngine {
         default: break
         }
         transmit(message.bytes, report: true)
+    }
+
+    /// Sends the presence probe without reporting it; only its THRU echo is reported (flagged "probe").
+    private func probe() {
+        guard selected != nil else { return }
+        transmit([Config.probe.status], report: false)
     }
 
     private func releaseHeldNotes() {
@@ -128,9 +135,11 @@ final class MidiEngine {
     private func bind() {
         let all = destinations()
         let match = all.first { $0.uid == wantedUID } ?? all.first { $0.name == wantedName }
+        let assignments = IdentityAssignments.load()
+        let identity = match.flatMap { IdentityAssignments.covering($0.uid, in: assignments) }
         if match != selected {
             echoSources.forEach { MIDIPortDisconnectSource(inPort, $0) }
-            echoSources = match.map(companionSources) ?? []
+            echoSources = match.map { companionSources(of: $0, physical: identity.flatMap { id in all.first { $0.uid == id.interfaceUID } }) } ?? []
             echoSources.forEach { MIDIPortConnectSource(inPort, $0, nil) }
             echoes = EchoMatcher()
             clockWatch = ClockWatch()
@@ -142,21 +151,29 @@ final class MidiEngine {
             "name": match?.name ?? wantedName ?? "",
             "online": match != nil,
             "echoInput": !echoSources.isEmpty,
+            "assignedTo": identity?.instrument ?? NSNull(),
         ])
     }
 
-    /// Sources on the same USB entity as the destination (the IN of the same cable); falls back to an equal name.
-    private func companionSources(of port: PortInfo) -> [MIDIEndpointRef] {
-        var entity = MIDIEntityRef()
+    /// Sources on the same USB entity as the destination (the IN of the same cable); falls back to an equal name,
+    /// then, for a MIDI Identity virtual port, to the IN of the physical interface it forwards to.
+    private func companionSources(of port: PortInfo, physical: PortInfo?) -> [MIDIEndpointRef] {
         let sources = (0..<MIDIGetNumberOfSources()).map(MIDIGetSource)
-        if MIDIEndpointGetEntity(port.ref, &entity) == noErr, entity != 0 {
-            let sameEntity = sources.filter { source in
-                var sourceEntity = MIDIEntityRef()
-                return MIDIEndpointGetEntity(source, &sourceEntity) == noErr && sourceEntity == entity
-            }
-            if !sameEntity.isEmpty { return sameEntity }
+        let sameEntity = Self.entitySources(of: port.ref, among: sources)
+        if !sameEntity.isEmpty { return sameEntity }
+        let sameName = sources.filter { Self.string($0, kMIDIPropertyDisplayName) == port.name }
+        if !sameName.isEmpty { return sameName }
+        guard let physical, physical != port else { return [] }
+        return Self.entitySources(of: physical.ref, among: sources)
+    }
+
+    private static func entitySources(of destination: MIDIEndpointRef, among sources: [MIDIEndpointRef]) -> [MIDIEndpointRef] {
+        var entity = MIDIEntityRef()
+        guard MIDIEndpointGetEntity(destination, &entity) == noErr, entity != 0 else { return [] }
+        return sources.filter { source in
+            var sourceEntity = MIDIEntityRef()
+            return MIDIEndpointGetEntity(source, &sourceEntity) == noErr && sourceEntity == entity
         }
-        return sources.filter { Self.string($0, kMIDIPropertyDisplayName) == port.name }
     }
 
     // MARK: - Transmit / receive
@@ -187,7 +204,8 @@ final class MidiEngine {
             return
         }
         if let ms = echoes.received(bytes, at: time) {
-            EventWriter.emit("echo", ["bytes": bytes.map(Int.init), "text": MidiMessage.describe(bytes), "ms": (ms * 10).rounded() / 10])
+            EventWriter.emit("echo", ["bytes": bytes.map(Int.init), "text": MidiMessage.describe(bytes), "ms": (ms * 10).rounded() / 10,
+                                      "probe": bytes == [Config.probe.status]])
         } else {
             EventWriter.emit("foreign", ["bytes": bytes.map(Int.init), "text": MidiMessage.describe(bytes)])
         }

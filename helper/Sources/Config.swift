@@ -20,6 +20,13 @@ enum Config {
     static let clockReportIntervalNs: UInt64 = 1_000_000_000
     /// Accepted tempo range for the device clock (Live's own limits).
     static let tempoRange: ClosedRange<Double> = 20...999
+    /// Presence probe sent to the selected port on request; its THRU echo shows the SYNTRX loop is live.
+    /// Active Sensing: the SYNTRX firmware's realtime handler only acts on F8/FA/FB/FC, Live ignores it on input,
+    /// and it is not SysEx (F7 re-dispatches the previous message) nor a CC that Live could record or map.
+    static let probe = Realtime.activeSensing
+    /// MIDI Identity (Avocado MIDI Hub): named virtual ports forwarding to a physical interface.
+    static let identityDefaultsDomain = ProcessInfo.processInfo.environment["SYNTRX_IDENTITY_DOMAIN"] ?? "com.dor.avocadomidihub"
+    static let identityDefaultsKey = "identity.assignments.v1"
     /// Lock files that keep two device instances from clocking the same port.
     /// SYNTRX_SUPPORT_DIR overrides it (tests use a temporary folder).
     static let supportDirectory = ProcessInfo.processInfo.environment["SYNTRX_SUPPORT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
