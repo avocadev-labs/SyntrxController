@@ -2,6 +2,8 @@
 // recessed bowl, chrome pivot and rod, black grip. Drag to move, Shift = fine, double-click = center.
 // Outlets: 0 = X (0..127), 1 = Y (0..127). Inlet: "setx v" / "sety v" redraw only (the live.numbox parameters own
 // the values, so automation and saved state flow back here without feedback); "center" moves and outputs.
+// Redraws only when a value or the box size changes (no idle repaint). The static housing is drawn once per size into
+// an offscreen image at 2x, so it stays crisp on Retina screens and each repaint only draws the stick.
 inlets = 1;
 outlets = 2;
 
@@ -15,27 +17,34 @@ var STICK = 1.15;                         // stick length relative to the bezel 
 var FINE = 0.25;                          // Shift-drag scale
 var value = [0, 0];
 var dragFrom = null;
+var HIDPI = 2;                            // offscreen scale for the cached housing
+var cache = { image: null, w: 0, h: 0 };
 
 function clamp(v) {
     return Math.max(0, Math.min(127, v));
 }
 
+/** Stores a value; returns true when it changed (and so needs a repaint). */
+function store(axis, v) {
+    v = clamp(v);
+    if (v === value[axis]) return false;
+    value[axis] = v;
+    return true;
+}
+
 function setx(v) {
-    value[0] = clamp(v);
-    mgraphics.redraw();
+    if (store(0, Number(v))) mgraphics.redraw();
 }
 
 function sety(v) {
-    value[1] = clamp(v);
-    mgraphics.redraw();
+    if (store(1, Number(v))) mgraphics.redraw();
 }
 
 function emit(x, y) {
-    x = Math.round(clamp(x));
-    y = Math.round(clamp(y));
-    if (x !== value[0]) { value[0] = x; outlet(0, x); }
-    if (y !== value[1]) { value[1] = y; outlet(1, y); }
-    mgraphics.redraw();
+    var movedX = store(0, Math.round(clamp(x))), movedY = store(1, Math.round(clamp(y)));
+    if (movedX) outlet(0, value[0]);
+    if (movedY) outlet(1, value[1]);
+    if (movedX || movedY) mgraphics.redraw();
 }
 
 function center() {
@@ -65,8 +74,8 @@ function stops(pattern, list) {
     return pattern;
 }
 
-function ellipseAt(x, y, rx, ry) {
-    mgraphics.ellipse(x - rx, y - ry, rx * 2, ry * 2);
+function ellipseAt(m, x, y, rx, ry) {
+    m.ellipse(x - rx, y - ry, rx * 2, ry * 2);
 }
 
 // A shaded cylinder from a to b (screen points), widths wa/wb, lit from the left like the product photos.
@@ -89,30 +98,51 @@ var CHROME = [[0, 0.22], [0.3, 0.95], [0.55, 0.62], [1, 0.12]];
 var GRIP = [[0, 0.03], [0.28, 0.3], [0.5, 0.1], [1, 0.02]];
 
 // Round black bezel with four screws around a recessed bowl (SYNTRX II joystick housing).
-function paintHousing(g) {
+function paintHousing(m, g) {
     var s = g.squash;
-    mgraphics.set_source(stops(mgraphics.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.2], [1, 0.05]]));
-    ellipseAt(g.cx, g.cy + 1.5, g.r, g.r * s);
-    mgraphics.fill();
-    mgraphics.set_source(stops(mgraphics.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.16], [1, 0.08]]));
-    ellipseAt(g.cx, g.cy, g.r, g.r * s);
-    mgraphics.fill();
-    mgraphics.set_source_rgba(0.04, 0.04, 0.04, 1);
-    mgraphics.set_line_width(1);
-    ellipseAt(g.cx, g.cy, g.r * 0.8, g.r * 0.8 * s);
-    mgraphics.stroke();
+    m.set_source(stops(m.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.2], [1, 0.05]]));
+    ellipseAt(m, g.cx, g.cy + 1.5, g.r, g.r * s);
+    m.fill();
+    m.set_source(stops(m.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.16], [1, 0.08]]));
+    ellipseAt(m, g.cx, g.cy, g.r, g.r * s);
+    m.fill();
+    m.set_source_rgba(0.04, 0.04, 0.04, 1);
+    m.set_line_width(1);
+    ellipseAt(m, g.cx, g.cy, g.r * 0.8, g.r * 0.8 * s);
+    m.stroke();
     var bowl = g.r * 0.72;
-    var p = mgraphics.pattern_create_radial(g.cx, g.cy + bowl * s * 0.3, bowl * 0.1, g.cx, g.cy, bowl);
-    mgraphics.set_source(stops(p, [[0, 0.02], [0.7, 0.05], [1, 0.17]]));
-    ellipseAt(g.cx, g.cy, bowl, bowl * s);
-    mgraphics.fill();
+    var p = m.pattern_create_radial(g.cx, g.cy + bowl * s * 0.3, bowl * 0.1, g.cx, g.cy, bowl);
+    m.set_source(stops(p, [[0, 0.02], [0.7, 0.05], [1, 0.17]]));
+    ellipseAt(m, g.cx, g.cy, bowl, bowl * s);
+    m.fill();
     for (var i = 0; i < 4; i++) {
         var angle = Math.PI / 4 + i * Math.PI / 2;
         var screw = project(g, Math.cos(angle) * g.r * 0.9, Math.sin(angle) * g.r * 0.9, 0);
-        mgraphics.set_source_rgba(0.3, 0.3, 0.3, 1);
-        ellipseAt(screw[0], screw[1], g.r * 0.05, g.r * 0.05 * s);
-        mgraphics.fill();
+        m.set_source_rgba(0.3, 0.3, 0.3, 1);
+        ellipseAt(m, screw[0], screw[1], g.r * 0.05, g.r * 0.05 * s);
+        m.fill();
     }
+}
+
+/** The housing image for the current size, rendered at HIDPI on the first paint after a resize. */
+function housing(g) {
+    var w = mgraphics.size[0], h = mgraphics.size[1];
+    if (!cache.image || cache.w !== w || cache.h !== h) {
+        var off = new MGraphics(Math.ceil(w * HIDPI), Math.ceil(h * HIDPI));
+        off.relative_coords = 0;
+        off.autofill = 0;
+        off.scale(HIDPI, HIDPI);
+        paintHousing(off, g);
+        cache = { image: new Image(off), w: w, h: h };
+    }
+    return cache.image;
+}
+
+function drawHousing(g) {
+    mgraphics.save();
+    mgraphics.scale(1 / HIDPI, 1 / HIDPI);
+    mgraphics.image_surface_draw(housing(g));
+    mgraphics.restore();
 }
 
 function paint() {
@@ -124,23 +154,23 @@ function paint() {
     var shadow = project(g, dx * g.r * 0.9, dy * g.r * 0.9, 0);
     var rod = g.r * 0.1, grip = g.r * 0.22;
 
-    paintHousing(g);
+    drawHousing(g);
 
     mgraphics.set_source_rgba(0, 0, 0, 0.5);
-    ellipseAt((g.cx + shadow[0]) / 2, (g.cy + shadow[1]) / 2, g.r * 0.22, g.r * 0.22 * g.squash);
+    ellipseAt(mgraphics, (g.cx + shadow[0]) / 2, (g.cy + shadow[1]) / 2, g.r * 0.22, g.r * 0.22 * g.squash);
     mgraphics.fill();
 
     var pivot = [g.cx, g.cy];
     mgraphics.set_source(stops(mgraphics.pattern_create_radial(g.cx - rod * 0.6, g.cy - rod * 0.6, 0, g.cx, g.cy, rod),
                                [[0, 1], [0.5, 0.6], [1, 0.15]]));
-    ellipseAt(g.cx, g.cy, rod, rod * 0.85);
+    ellipseAt(mgraphics, g.cx, g.cy, rod, rod * 0.85);
     mgraphics.fill();
     cylinder(pivot, along(0.4), rod, rod, CHROME);
     var top = along(1);
     cylinder(along(0.35), top, grip * 0.95, grip, GRIP);
     mgraphics.set_source(stops(mgraphics.pattern_create_radial(top[0] - grip * 0.2, top[1] - grip * 0.2, 0, top[0], top[1], grip / 2),
                                [[0, 0.32], [1, 0.04]]));
-    ellipseAt(top[0], top[1], grip / 2, grip / 2);
+    ellipseAt(mgraphics, top[0], top[1], grip / 2, grip / 2);
     mgraphics.fill();
 }
 
@@ -170,5 +200,9 @@ function ondblclick() {
 }
 
 function onresize() {
+    cache.image = null;
     mgraphics.redraw();
 }
+
+if (typeof module !== "undefined") module.exports = { setx: setx, sety: sety, center: center, paint: paint,
+    onresize: onresize, value: value };
