@@ -1,4 +1,5 @@
-// 3D joystick for the SYNTRX II Controller (Max jsui, ES5). Drag to move, Shift = fine, double-click = center.
+// 3D joystick for the SYNTRX II Controller (Max jsui, ES5), drawn after the hardware: black bezel with four screws,
+// recessed bowl, chrome pivot and rod, black grip. Drag to move, Shift = fine, double-click = center.
 // Outlets: 0 = X (0..127), 1 = Y (0..127). Inlet: "setx v" / "sety v" redraw only (the live.numbox parameters own
 // the values, so automation and saved state flow back here without feedback); "center" moves and outputs.
 inlets = 1;
@@ -9,7 +10,8 @@ mgraphics.relative_coords = 0;
 mgraphics.autofill = 0;
 
 var MAX_TILT = 0.5;                       // sin of the stick's full deflection (30 degrees)
-var ELEVATION = 0.7;                      // camera elevation in radians; flattens the base into an ellipse
+var ELEVATION = 0.85;                     // camera elevation in radians; flattens the bezel into an ellipse
+var STICK = 1.15;                         // stick length relative to the bezel radius (product photos)
 var FINE = 0.25;                          // Shift-drag scale
 var value = [0, 0];
 var dragFrom = null;
@@ -40,13 +42,14 @@ function center() {
     emit(64, 64);
 }
 
-// Screen geometry for the current box size: pivot, base radius, stick length.
+// Screen geometry for the current box size: pivot, bezel radius, stick length.
 function geometry() {
     var w = mgraphics.size[0], h = mgraphics.size[1];
-    var radius = Math.min(w * 0.46, h * 0.62);
     var squash = Math.sin(ELEVATION);
+    // the bezel's front edge, the fully pushed-away stick and its cap must all fit the box height
+    var radius = Math.min(w * 0.48, (h - 3) / (squash + STICK * 0.95 + 0.11));
     var pivotY = h - radius * squash - 2;
-    return { cx: w / 2, cy: pivotY, r: radius, squash: squash, len: (pivotY - 10) / 0.99 };
+    return { cx: w / 2, cy: pivotY, r: radius, squash: squash, len: radius * STICK };
 }
 
 // Projects a point in joystick space (x right, y away from the viewer, z up) onto the screen.
@@ -54,35 +57,62 @@ function project(g, x, y, z) {
     return [g.cx + x, g.cy - (z * Math.cos(ELEVATION) + y * g.squash)];
 }
 
-function radial(x, y, r, inner, outer) {
-    var p = mgraphics.pattern_create_radial(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-    p.add_color_stop_rgba(0, inner[0], inner[1], inner[2], 1);
-    p.add_color_stop_rgba(1, outer[0], outer[1], outer[2], 1);
-    return p;
+// Gradient stops are [offset, grey] pairs: the panel is monochrome.
+function stops(pattern, list) {
+    for (var i = 0; i < list.length; i++) {
+        pattern.add_color_stop_rgba(list[i][0], list[i][1], list[i][1], list[i][1], 1);
+    }
+    return pattern;
 }
 
 function ellipseAt(x, y, rx, ry) {
     mgraphics.ellipse(x - rx, y - ry, rx * 2, ry * 2);
 }
 
-function paintBase(g) {
-    var p = mgraphics.pattern_create_linear(0, g.cy - g.r * g.squash, 0, g.cy + g.r * g.squash);
-    p.add_color_stop_rgba(0, 0.05, 0.05, 0.05, 1);
-    p.add_color_stop_rgba(1, 0.17, 0.17, 0.17, 1);
-    mgraphics.set_source(p);
-    ellipseAt(g.cx, g.cy, g.r, g.r * g.squash);
-    mgraphics.fill_preserve();
-    mgraphics.set_source_rgba(0.32, 0.32, 0.32, 1);
+// A shaded cylinder from a to b (screen points), widths wa/wb, lit from the left like the product photos.
+function cylinder(a, b, wa, wb, shade) {
+    var dx = b[0] - a[0], dy = b[1] - a[1];
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var nx = -dy / len, ny = dx / len;
+    if (nx > 0) { nx = -nx; ny = -ny; }                // gradient always runs from the left edge
+    var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, half = (wa + wb) / 4;
+    mgraphics.set_source(stops(mgraphics.pattern_create_linear(mx + nx * half, my + ny * half, mx - nx * half, my - ny * half), shade));
+    mgraphics.move_to(a[0] + nx * wa / 2, a[1] + ny * wa / 2);
+    mgraphics.line_to(b[0] + nx * wb / 2, b[1] + ny * wb / 2);
+    mgraphics.line_to(b[0] - nx * wb / 2, b[1] - ny * wb / 2);
+    mgraphics.line_to(a[0] - nx * wa / 2, a[1] - ny * wa / 2);
+    mgraphics.close_path();
+    mgraphics.fill();
+}
+
+var CHROME = [[0, 0.22], [0.3, 0.95], [0.55, 0.62], [1, 0.12]];
+var GRIP = [[0, 0.03], [0.28, 0.3], [0.5, 0.1], [1, 0.02]];
+
+// Round black bezel with four screws around a recessed bowl (SYNTRX II joystick housing).
+function paintHousing(g) {
+    var s = g.squash;
+    mgraphics.set_source(stops(mgraphics.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.2], [1, 0.05]]));
+    ellipseAt(g.cx, g.cy + 1.5, g.r, g.r * s);
+    mgraphics.fill();
+    mgraphics.set_source(stops(mgraphics.pattern_create_linear(0, g.cy - g.r * s, 0, g.cy + g.r * s), [[0, 0.16], [1, 0.08]]));
+    ellipseAt(g.cx, g.cy, g.r, g.r * s);
+    mgraphics.fill();
+    mgraphics.set_source_rgba(0.04, 0.04, 0.04, 1);
     mgraphics.set_line_width(1);
+    ellipseAt(g.cx, g.cy, g.r * 0.8, g.r * 0.8 * s);
     mgraphics.stroke();
-    mgraphics.set_source_rgba(0.24, 0.24, 0.24, 1);
-    ellipseAt(g.cx, g.cy, g.r * 0.55, g.r * 0.55 * g.squash);
-    mgraphics.stroke();
-    mgraphics.move_to(g.cx - g.r, g.cy);
-    mgraphics.line_to(g.cx + g.r, g.cy);
-    mgraphics.move_to(g.cx, g.cy - g.r * g.squash);
-    mgraphics.line_to(g.cx, g.cy + g.r * g.squash);
-    mgraphics.stroke();
+    var bowl = g.r * 0.72;
+    var p = mgraphics.pattern_create_radial(g.cx, g.cy + bowl * s * 0.3, bowl * 0.1, g.cx, g.cy, bowl);
+    mgraphics.set_source(stops(p, [[0, 0.02], [0.7, 0.05], [1, 0.17]]));
+    ellipseAt(g.cx, g.cy, bowl, bowl * s);
+    mgraphics.fill();
+    for (var i = 0; i < 4; i++) {
+        var angle = Math.PI / 4 + i * Math.PI / 2;
+        var screw = project(g, Math.cos(angle) * g.r * 0.9, Math.sin(angle) * g.r * 0.9, 0);
+        mgraphics.set_source_rgba(0.3, 0.3, 0.3, 1);
+        ellipseAt(screw[0], screw[1], g.r * 0.05, g.r * 0.05 * s);
+        mgraphics.fill();
+    }
 }
 
 function paint() {
@@ -90,36 +120,27 @@ function paint() {
     var dx = (value[0] - 63.5) / 63.5 * MAX_TILT;
     var dy = (value[1] - 63.5) / 63.5 * MAX_TILT;
     var dz = Math.sqrt(1 - dx * dx - dy * dy);
-    var tip = project(g, dx * g.len, dy * g.len, dz * g.len);
-    var shadow = project(g, dx * g.r * 1.4, dy * g.r * 1.4, 0);
-    var ball = g.len * 0.2;
+    var along = function (t) { return project(g, dx * g.len * t, dy * g.len * t, dz * g.len * t); };
+    var shadow = project(g, dx * g.r * 0.9, dy * g.r * 0.9, 0);
+    var rod = g.r * 0.1, grip = g.r * 0.22;
 
-    paintBase(g);
+    paintHousing(g);
 
-    mgraphics.set_source_rgba(0, 0, 0, 0.45);
-    ellipseAt(shadow[0], shadow[1], ball * 1.1, ball * 1.1 * g.squash);
+    mgraphics.set_source_rgba(0, 0, 0, 0.5);
+    ellipseAt((g.cx + shadow[0]) / 2, (g.cy + shadow[1]) / 2, g.r * 0.22, g.r * 0.22 * g.squash);
     mgraphics.fill();
 
-    // rubber boot leans a little toward the stick
-    var boot = project(g, dx * g.r * 0.25, dy * g.r * 0.25, 0);
-    mgraphics.set_source(radial(boot[0], boot[1] - 2, g.r * 0.3, [0.3, 0.3, 0.3], [0.06, 0.06, 0.06]));
-    ellipseAt(boot[0], boot[1] - 2, g.r * 0.3, g.r * 0.3 * g.squash + 3);
+    var pivot = [g.cx, g.cy];
+    mgraphics.set_source(stops(mgraphics.pattern_create_radial(g.cx - rod * 0.6, g.cy - rod * 0.6, 0, g.cx, g.cy, rod),
+                               [[0, 1], [0.5, 0.6], [1, 0.15]]));
+    ellipseAt(g.cx, g.cy, rod, rod * 0.85);
     mgraphics.fill();
-
-    mgraphics.set_line_cap("round");
-    mgraphics.set_source_rgba(0.1, 0.1, 0.1, 1);
-    mgraphics.set_line_width(ball * 0.75);
-    mgraphics.move_to(g.cx, g.cy - 2);
-    mgraphics.line_to(tip[0], tip[1]);
-    mgraphics.stroke();
-    mgraphics.set_source_rgba(0.55, 0.55, 0.55, 1);
-    mgraphics.set_line_width(ball * 0.22);
-    mgraphics.move_to(g.cx - ball * 0.15, g.cy - 2);
-    mgraphics.line_to(tip[0] - ball * 0.15, tip[1]);
-    mgraphics.stroke();
-
-    mgraphics.set_source(radial(tip[0], tip[1], ball, [1, 0.55, 0.5], [0.55, 0.06, 0.04]));
-    ellipseAt(tip[0], tip[1], ball, ball);
+    cylinder(pivot, along(0.4), rod, rod, CHROME);
+    var top = along(1);
+    cylinder(along(0.35), top, grip * 0.95, grip, GRIP);
+    mgraphics.set_source(stops(mgraphics.pattern_create_radial(top[0] - grip * 0.2, top[1] - grip * 0.2, 0, top[0], top[1], grip / 2),
+                               [[0, 0.32], [1, 0.04]]));
+    ellipseAt(top[0], top[1], grip / 2, grip / 2);
     mgraphics.fill();
 }
 
