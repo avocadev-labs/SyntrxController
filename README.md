@@ -14,6 +14,7 @@ actually been tested on the hardware.
 |---|---|
 | `helper/Sources/` | `syntrx-midi`, a Swift CoreMIDI bridge (JSON lines over stdin/stdout). It owns the port, validates every message, and runs the THRU echo check, the flywheel clock and the per-port clock lock |
 | `device/syntrx_node.js` | Node for Max entry point (wiring only) |
+| `device/syntrx_joystick.js` | The 3D joystick (`jsui`): drag to move, Shift = fine, double-click = center. It drives the automatable `Joystick X/Y` number boxes, which redraw it on automation |
 | `device/lib/` | Device logic (`device.js`), helper client, track-MIDI filter, transport test log, constants (`config.js`) |
 | `device/build_device.py` | Generates the patcher and `SYNTRX II Controller.amxd`. **Edit this, never the patcher** |
 | `tests/` | Helper unit tests, a virtual-port integration test, Node tests, patcher structure tests |

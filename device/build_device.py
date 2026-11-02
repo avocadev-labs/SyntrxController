@@ -152,8 +152,13 @@ b_off = button([94, 148, 78, 17], "NOTES OFF", "Notes Off")
 
 # --- section B: joystick + mod/bend (documented, manual p. 24/26)
 text("JOYSTICK · MODULATION", [186, 6, 180, 12], size=8, color=WHITE, bold=True)
-d_joyx = dial([186, 20, 82, 80], "Joystick X", "JOY X", 0)
-d_joyy = dial([280, 20, 82, 80], "Joystick Y", "JOY Y", 0)
+joystick = box("jsui", at([186, 20, 104, 82]), pres=[186, 20, 104, 82], filename="syntrx_joystick.js",
+               numinlets=1, numoutlets=2, outlettype=["", ""], border=0)
+text("JOY X", [296, 26, 34, 12], size=8)
+d_joyx = number([330, 24, 36, 16], "Joystick X", "JOY X", 0, 127, 0, automatable=True)
+text("JOY Y", [296, 46, 34, 12], size=8)
+d_joyy = number([330, 44, 36, 16], "Joystick Y", "JOY Y", 0, 127, 0, automatable=True)
+text("DRAG · SHIFT FINE\nDBL-CLICK CENTER", [296, 66, 74, 24], size=7)
 text("MOD", [186, 103, 28, 12], size=8)
 s_mod = hslider([214, 103, 150, 13], "Mod Wheel", "Mod", 0, 127, 0)
 text("BEND", [186, 119, 28, 12], size=8)
@@ -254,6 +259,13 @@ store_boxes = [b["box"]["id"] for b in boxes if b["box"].get("text") == "f"]
 for src, sel, x in [(d_joyx, "joyx", 680), (d_joyy, "joyy", 760), (s_mod, "mod", 840), (s_bend, "bend", 920)]:
     to_node(src, sel, x, 480)
 to_node(port_menu, "port", 1000, 480)
+
+# joystick drag -> the parameter numboxes (which own the values); numbox changes (automation, recall) redraw it
+for outlet, numbox, selector, x in [(0, d_joyx, "setx", 680), (1, d_joyy, "sety", 760)]:
+    line(joystick, numbox, outlet)
+    redraw = obj(f"prepend {selector}", x, 540, 1, 1)
+    line(numbox, redraw)
+    line(redraw, joystick)
 port_restore = obj("prepend restoreport", 200, 450, 1, 1)
 line(port_store, port_restore)
 line(port_restore, node)

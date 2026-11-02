@@ -52,6 +52,14 @@ class PatcherTests(unittest.TestCase):
             elif n in IO:
                 self.assertEqual((box["numinlets"], box["numoutlets"]), IO[n], f"{n} {box.get('text', '')}")
 
+    def test_jsui_io_matches_script(self):
+        for box in self.boxes.values():
+            if box["maxclass"] == "jsui":
+                with open(os.path.join(DEVICE, box["filename"]), encoding="utf-8") as f:
+                    script = f.read()
+                declared = tuple(int(re.search(rf"^{k} = (\d+);", script, re.M).group(1)) for k in ("inlets", "outlets"))
+                self.assertEqual((box["numinlets"], box["numoutlets"]), declared, box["filename"])
+
     def test_lines_use_valid_ports(self):
         for entry in self.patcher["lines"]:
             (src, outlet), (dst, inlet) = entry["patchline"]["source"], entry["patchline"]["destination"]
@@ -92,10 +100,12 @@ class PatcherTests(unittest.TestCase):
             entry = f.read()
         block = entry[entry.index("const handlers = {"):entry.index("};", entry.index("const handlers = {"))]
         handlers = set(re.findall(r"^\s{4}(\w+): \(", block, re.M))
+        to_node = {e["patchline"]["source"][0] for e in self.patcher["lines"]
+                   if self.boxes[e["patchline"]["destination"][0]].get("text", "").startswith("node.script")}
         sent = set()
         for box in self.boxes.values():
             text = box.get("text", "")
-            if box["maxclass"] == "newobj" and text.startswith("prepend ") and text != "prepend set":
+            if box["maxclass"] == "newobj" and text.startswith("prepend ") and box["id"] in to_node:
                 sent.add(text.split()[1])
             if box["maxclass"] == "message" and not text.startswith(("property", "path")):
                 sent.add(text.split()[0])
