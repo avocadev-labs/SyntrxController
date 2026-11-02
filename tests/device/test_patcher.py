@@ -150,7 +150,25 @@ class PatcherTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         automatable = {b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b in self.boxes.values()
                        if b.get("parameter_enable") and b["saved_attribute_attributes"]["valueof"]["parameter_invisible"] == 0}
-        self.assertEqual(automatable, {"Joystick X", "Joystick Y", "Mod Wheel", "Pitch Bend", "Velocity"})
+        self.assertEqual(automatable, {"Joystick X", "Joystick Y", "Mod Wheel", "Pitch Bend", "Velocity", "Start", "Continue",
+                                       "Stop", "Resync", "Clock Mode", "Clock Start Stop", "Sync BPM", "Sync Run"})
+
+    def test_push_banks(self):
+        params = self.patcher["parameters"]
+        automatable = {b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b in self.boxes.values()
+                       if b.get("parameter_enable") and b["saved_attribute_attributes"]["valueof"]["parameter_invisible"] == 0}
+        banks = params["parameterbanks"]
+        self.assertEqual([banks[k]["name"] for k in sorted(banks)], ["Perform", "Transport"])
+        for key, bank in banks.items():
+            self.assertEqual(bank["index"], int(key))
+            self.assertEqual(len(bank["parameters"]), 8, bank["name"])
+            self.assertLessEqual({p for p in bank["parameters"] if p != "-"}, automatable, "only Automated params reach Push")
+        self.assertEqual(banks["0"]["parameters"][:5], ["Joystick X", "Joystick Y", "Mod Wheel", "Pitch Bend", "Velocity"])
+        banked = {p for bank in banks.values() for p in bank["parameters"]} - {"-"}
+        self.assertEqual(banked, automatable, "every Automated parameter is on a bank")
+        for bid, entry in params.items():
+            if bid.startswith("obj-"):
+                self.assertEqual(entry[0], self.boxes[bid]["saved_attribute_attributes"]["valueof"]["parameter_longname"])
 
     def test_documented_defaults(self):
         initial = {b["saved_attribute_attributes"]["valueof"]["parameter_longname"]: b["saved_attribute_attributes"]["valueof"].get("parameter_initial")

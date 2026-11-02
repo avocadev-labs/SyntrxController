@@ -111,27 +111,27 @@ def hslider(pres, longname, shortname, lo, hi, initial):
                                                 parameter_initial_enable=1, parameter_initial=[initial], parameter_unitstyle=0))
 
 
-def button(pres, label, longname, size=9, on=RED):
+def button(pres, label, longname, size=9, on=RED, automatable=False):
     return box("live.text", at(pres), pres=pres, varname=longname.replace(" ", ""), parameter_enable=1, mode=0,
                text=label, texton=label, fontsize=size, fontname=FONT_BOLD, numinlets=1, numoutlets=2, outlettype=["", ""],
                bgcolor=SECTION, bgoncolor=on, activebgcolor=SECTION, activebgoncolor=on, bordercolor=GRAY,
                textcolor=WHITE, textoncolor=WHITE, activetextcolor=WHITE, activetextoncolor=WHITE,
-               saved_attribute_attributes=param(longname, label, 2, False, parameter_enum=["off", "on"]))
+               saved_attribute_attributes=param(longname, label, 2, automatable, parameter_enum=["off", "on"]))
 
 
-def toggle(pres, label, longname, initial):
+def toggle(pres, label, longname, initial, automatable=False):
     return box("live.text", at(pres), pres=pres, varname=longname.replace(" ", ""), parameter_enable=1, mode=1,
                text=label, texton=label, fontsize=8, fontname=FONT, numinlets=1, numoutlets=2, outlettype=["", ""],
                bgcolor=SECTION, bgoncolor=WHITE, activebgcolor=SECTION, activebgoncolor=WHITE, bordercolor=GRAY,
                textcolor=GRAY, textoncolor=BG[:3] + [1.0], activetextcolor=GRAY, activetextoncolor=BG[:3] + [1.0],
-               saved_attribute_attributes=param(longname, label, 2, False, parameter_enum=["off", "on"],
+               saved_attribute_attributes=param(longname, label, 2, automatable, parameter_enum=["off", "on"],
                                                 parameter_initial_enable=1, parameter_initial=[initial]))
 
 
-def menu(pres, items, longname, shortname, initial):
+def menu(pres, items, longname, shortname, initial, automatable=False):
     return box("live.menu", at(pres), pres=pres, varname=shortname, parameter_enable=1, numinlets=1, numoutlets=3,
                outlettype=["", "", "float"], fontsize=8.5, textcolor=WHITE, bgcolor=SECTION, activebgcolor=SECTION,
-               bordercolor=OUTLINE, saved_attribute_attributes=param(longname, shortname, 2, False, parameter_enum=items,
+               bordercolor=OUTLINE, saved_attribute_attributes=param(longname, shortname, 2, automatable, parameter_enum=items,
                                                                     parameter_initial_enable=1, parameter_initial=[initial]))
 
 
@@ -176,16 +176,16 @@ s_bend = hslider([214, 119, 150, 14], "Pitch Bend", "Bend", -8192, 8191, 0)
 # --- section C: transport (experimental) + clock
 text("TRANSPORT", [382, 6, 70, 12], size=8, color=WHITE, bold=True)
 text("EXPERIMENTAL", [454, 6, 140, 12], size=7.5, color=RED, bold=True)
-b_start = button([382, 20, 66, 30], "START", "Start", size=11)
-b_cont = button([452, 20, 66, 30], "CONTINUE", "Continue", size=10)
-b_stop = button([522, 20, 66, 30], "STOP", "Stop", size=11)
+b_start = button([382, 20, 66, 30], "START", "Start", size=11, automatable=True)
+b_cont = button([452, 20, 66, 30], "CONTINUE", "Continue", size=10, automatable=True)
+b_stop = button([522, 20, 66, 30], "STOP", "Stop", size=11, automatable=True)
 t_testmode = toggle([382, 53, 66, 16], "TEST MODE", "Test Mode", 0)
 b_yes = button([452, 53, 66, 16], "RESPONDED", "Responded", size=7.5, on=WHITE)
 b_no = button([522, 53, 66, 16], "NO RESPONSE", "No Response", size=7.5, on=WHITE)
 verdict_txt = text("FA untested · FB untested · FC untested", [382, 71, 210, 12], size=7)
 text("CLOCK", [382, 89, 34, 12], size=8, color=WHITE, bold=True)
-m_clock = menu([418, 87, 82, 16], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0)
-t_clockss = toggle([506, 87, 82, 16], "START/STOP", "Clock Start Stop", 1)
+m_clock = menu([418, 87, 82, 16], ["Off", "Live Sync", "Device"], "Clock Mode", "Clock", 0, automatable=True)
+t_clockss = toggle([506, 87, 82, 16], "START/STOP", "Clock Start Stop", 1, automatable=True)
 clock_txt = text("Clock: OFF", [382, 105, 210, 28], size=8)
 
 # --- section D: diagnostics
@@ -204,9 +204,9 @@ bpm_box = box("flonum", at([846, 20, 82, 24]), pres=[846, 20, 82, 24], varname="
               outlettype=["", "bang"], fontsize=16, fontname=FONT_BOLD, minimum=20.0, maximum=999.0,
               numdecimalplaces=1, textcolor=WHITE, bgcolor=SECTION, tricolor=RED)
 text("BPM\n(LIVE)", [932, 20, 60, 24], size=7)
-t_syncbpm = toggle([846, 48, 70, 16], "SYNC BPM", "Sync BPM", 1)
-t_syncrun = toggle([920, 48, 70, 16], "SYNC RUN", "Sync Run", 0)
-b_resync = button([846, 67, 144, 18], "RESYNC", "Resync", size=9)
+t_syncbpm = toggle([846, 48, 70, 16], "SYNC BPM", "Sync BPM", 1, automatable=True)
+t_syncrun = toggle([920, 48, 70, 16], "SYNC RUN", "Sync Run", 0, automatable=True)
+b_resync = button([846, 67, 144, 18], "RESYNC", "Resync", size=9, automatable=True)
 text("RESYNC / RUN: EXPERIMENTAL", [846, 87, 150, 12], size=6.5, color=RED, bold=True)
 sync_txt = text("SYNC RUN off", [846, 100, 150, 22], size=7)
 text("KEYS", [846, 124, 32, 12], size=8, color=WHITE, bold=True)
@@ -403,6 +403,25 @@ del boxes[-1]["box"]["presentation"], boxes[-1]["box"]["presentation_rect"]
 # Max draws the first box on top: the link overlay comes first, panels last (see build notes).
 boxes.sort(key=lambda b: (b["box"]["id"] != overlay, b["box"]["maxclass"] == "panel"))
 
+# Push / Move banks (live.banks storage), ordered as on the panel. Only Automated parameters can be banked.
+BANKS = [("Perform", ["Joystick X", "Joystick Y", "Mod Wheel", "Pitch Bend", "Velocity"]),
+         ("Transport", ["Start", "Continue", "Stop", "Clock Mode", "Clock Start Stop", "Sync BPM", "Sync Run", "Resync"])]
+
+
+def parameters():
+    """The patcher's parameter table: every parameter object plus the Push banks (8 slots each, '-' = empty)."""
+    table = {}
+    for entry in boxes:
+        b = entry["box"]
+        if b.get("parameter_enable"):
+            v = b["saved_attribute_attributes"]["valueof"]
+            table[b["id"]] = [v["parameter_longname"], v["parameter_shortname"], 0]
+    table["parameterbanks"] = {str(i): {"index": i, "name": name, "parameters": (names + ["-"] * 8)[:8]}
+                               for i, (name, names) in enumerate(BANKS)}
+    table["inherited_shortname"] = 1
+    return table
+
+
 patcher = {"patcher": {
     "fileversion": 1, "appversion": {"major": 9, "minor": 1, "revision": 5, "architecture": "x64", "modernui": 1},
     "classnamespace": "box", "rect": [80.0, 80.0, 1400.0, 900.0], "openrect": [0.0, 0.0, float(W), float(H)],
@@ -412,7 +431,8 @@ patcher = {"patcher": {
     "description": f"{NAME}: plays the Erica Synths SYNTRX II from Live over one chosen CoreMIDI port "
                    "(notes, velocity, pitch bend, mod wheel CC1, joystick X/Y CCs, experimental Start/Continue/Stop, MIDI clock).",
     "digest": "Erica Synths SYNTRX II MIDI controller", "tags": "Erica SYNTRX MIDI controller clock", "style": "",
-    "subpatcher_template": "", "boxes": boxes, "lines": lines, "dependency_cache": [], "autosave": 0}}
+    "subpatcher_template": "", "boxes": boxes, "lines": lines, "parameters": parameters(), "dependency_cache": [],
+    "autosave": 0}}
 
 
 def write():
