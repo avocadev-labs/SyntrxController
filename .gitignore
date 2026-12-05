@@ -3,3 +3,4 @@ device/bin/
 .DS_Store
 __pycache__/
 device/*.maxpat
+.claude/worktrees/
