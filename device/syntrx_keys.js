@@ -45,7 +45,7 @@ function mode(v) {
     S.on = !!Number(v);
     if (!S.on) releaseAll();
     outlet(1, "set", S.on ? 1 : 0);
-    status(S.on ? "KEYS on: A W S E D… play, Z/X octave (" + name(S.base) + ")" : "KEYS off");
+    status(S.on ? "KEYS on: A W S E D... play, Z/X octave (" + name(S.base) + ")" : "KEYS off");
 }
 
 function octave(by) {
