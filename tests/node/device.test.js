@@ -199,7 +199,31 @@ test('track MIDI forwarding can be turned off', () => {
     [0x90, 64, 80].forEach((b) => device.trackByte(b));
     device.setTrackMidi(0);
     [0x90, 65, 80].forEach((b) => device.trackByte(b));
-    assert.deepEqual(sent, [{ cmd: 'note', channel: 1, note: 64, velocity: 80 }]);
+    assert.deepEqual(sent, [{ cmd: 'note', channel: 1, note: 64, velocity: 80 }, { cmd: 'note', channel: 1, note: 64, velocity: 0 }],
+        'note 65 is not forwarded; the held 64 is released at the switch');
+});
+
+test('turning track MIDI off releases the notes the track still holds', () => {
+    const { device, sent } = makeDevice();
+    [0x90, 64, 80, 67, 90].forEach((b) => device.trackByte(b));
+    [0x80, 67, 0].forEach((b) => device.trackByte(b));
+    device.keyboard(72, 100);                                   // a KEYS note is not the track's: it stays
+    sent.length = 0;
+    device.setTrackMidi(0);
+    assert.deepEqual(sent, [{ cmd: 'note', channel: 1, note: 64, velocity: 0 }], 'only the held track note is released');
+    [0x80, 64, 0].forEach((b) => device.trackByte(b));
+    device.setTrackMidi(1);
+    [60, 100].forEach((b) => device.trackByte(b));
+    assert.equal(sent.length, 1, 'running status from before the switch does not survive it');
+});
+
+test('a track note held across a channel change is not released twice', () => {
+    const { device, sent } = makeDevice();
+    [0x90, 64, 80].forEach((b) => device.trackByte(b));
+    device.setChannel(2);                                       // the helper releases everything it holds
+    sent.length = 0;
+    device.setTrackMidi(0);
+    assert.deepEqual(sent, []);
 });
 
 test('helper client talks to the real syntrx-midi binary', { skip: !fs.existsSync(config.HELPER) && 'helper not built' }, async () => {

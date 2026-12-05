@@ -28,6 +28,7 @@ class Device {
             playing: false, tempo: 120, clockStarted: false, trackMidi: true, foreignClock: false, link: null,
         };
         this.link = new LinkMonitor(config.LINK_ECHO_WINDOW_MS);
+        this.trackHeld = new Set();    // notes the track holds on the synth right now
         this.echoTimer = null;
         this.testNoteTimer = null;
     }
@@ -76,6 +77,7 @@ class Device {
         const channel = this.clampInt(value, 1, 16);
         if (channel === this.state.channel) return;
         this.helper.send({ cmd: 'allNotesOff' });           // notes held on the old channel would hang
+        this.trackHeld.clear();
         this.state.channel = channel;
         this.state.sentValues = {};
         this.diag('ch', `${channel}  (SYNTRX M-CH must be ${channel} or 0 = OMNI)`);
@@ -113,7 +115,7 @@ class Device {
         this.testNoteTimer = this.clock.setTimeout(() => this.note(note, 0), this.config.TEST_NOTE_MS);
     }
 
-    notesOff() { this.helper.send({ cmd: 'allNotesOff' }); }
+    notesOff() { this.trackHeld.clear(); this.helper.send({ cmd: 'allNotesOff' }); }
 
     /** START / CONTINUE / STOP buttons. Experimental: the manual does not document them. */
     transport(command) {
@@ -150,7 +152,14 @@ class Device {
 
     setClockTransport(on) { this.state.clockTransport = Boolean(Number(on)); }
 
-    setTrackMidi(on) { this.state.trackMidi = Boolean(Number(on)); }
+    /** Switched off mid-note, the track's note-off would never be forwarded: release what it holds now. */
+    setTrackMidi(on) {
+        this.state.trackMidi = Boolean(Number(on));
+        if (this.state.trackMidi) return;
+        this.trackHeld.forEach((note) => this.note(note, 0));
+        this.trackHeld.clear();
+        this.parser = new TrackMidiParser(this.config.BLOCKED_CCS);   // a half-read message must not complete later
+    }
 
     playing(on) {
         this.state.playing = Boolean(Number(on));
@@ -172,7 +181,10 @@ class Device {
         if (!this.state.trackMidi) return;
         const message = this.parser.push(Number(byte));
         if (!message) return;
-        if (message.type === 'note') this.note(message.note, message.velocity);
+        if (message.type === 'note') {
+            if (message.velocity > 0) this.trackHeld.add(message.note); else this.trackHeld.delete(message.note);
+            this.note(message.note, message.velocity);
+        }
         else if (message.type === 'cc') this.helper.send({ cmd: 'cc', channel: this.state.channel, controller: message.controller, value: message.value });
         else if (message.type === 'bend') this.helper.send({ cmd: 'bend', channel: this.state.channel, value: message.value });
     }
