@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dorefraim-dev/AvocadoSync/main/docs/avocado.schema.json",
+  "id": "syntrx-controller",
+  "name": "SYNTRX II Controller",
+  "type": "device",
+  "summary": "Max for Live SYNTRX II controller.",
+  "repository": "dorefraim-dev/SyntrxController",
+  "platforms": ["macOS"],
+  "architectures": ["arm64"],
+  "tags": ["SYNTH", "HARDWARE COMPANION", "MIDI"],
+  "components": [
+    { "kind": "m4l", "path": "SYNTRX II Controller", "destination": "$ABLETON_USER_LIBRARY/Presets/MIDI Effects/Max MIDI Effect" }
+  ],
+  "build": {
+    "command": "./scripts/build.sh >/dev/null && (cd device && python3 build_device.py >/dev/null) && rm -rf 'build/SYNTRX II Controller' && mkdir -p 'build/SYNTRX II Controller/lib' 'build/SYNTRX II Controller/bin' && cp 'device/SYNTRX II Controller.amxd' device/syntrx_node.js device/syntrx_joystick.js device/syntrx_sync.js device/syntrx_keys.js device/syntrx_link.js device/syntrx_strip.js 'build/SYNTRX II Controller/' && cp device/lib/*.js 'build/SYNTRX II Controller/lib/' && cp device/bin/syntrx-midi 'build/SYNTRX II Controller/bin/'",
+    "products": ["build/SYNTRX II Controller"]
+  }
+}
