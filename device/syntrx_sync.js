@@ -45,7 +45,7 @@ function init() {
 function arm() { S.armed = true; }
 
 function link(v) { S.link = !!Number(v); status(S.link ? "BPM box sets Live's tempo" : "BPM box follows Live"); }
-function run(v) { S.run = !!Number(v); status(S.run ? "RUN: Live play/stop → SYNTRX" : "RUN off"); show(); }
+function run(v) { S.run = !!Number(v); status(S.run ? "RUN: Live play/stop -> SYNTRX" : "RUN off"); show(); }
 function clockmode(v) { S.clockMode = Number(v); }
 function clockss(v) { S.clockStartStop = !!Number(v); }
 
