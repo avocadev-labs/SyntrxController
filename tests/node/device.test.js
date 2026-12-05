@@ -194,6 +194,22 @@ test('ready: lists ports, asks for a dump, falls back to the default cable only 
     assert.deepEqual(b.sent.at(-1), { cmd: 'select', name: 'Midihub MH-04DM4S6 A', uid: 5 }, 'saved port wins');
 });
 
+test('a restarted helper gets the port selected again', () => {
+    for (const saved of [null, ['Midihub', 'A', 5]]) {
+        const { device, sent, clock } = makeDevice();
+        device.helperEvent({ ev: 'ready' });
+        if (saved) device.restorePort(...saved);
+        clock.runAll();
+        const first = sent.filter((c) => c.cmd === 'select').at(-1);
+        sent.length = 0;
+        device.helperEvent({ ev: 'exit', code: 1 });            // the helper crashed; HelperClient starts a new one
+        device.helperEvent({ ev: 'ready' });
+        if (saved) device.restorePort(...saved);                // the patcher answers "dump" with the same saved port
+        clock.runAll();
+        assert.deepEqual(sent.filter((c) => c.cmd === 'select'), [first], 'the new helper process has no port until told');
+    }
+});
+
 test('track MIDI forwarding can be turned off', () => {
     const { device, sent } = makeDevice();
     [0x90, 64, 80].forEach((b) => device.trackByte(b));

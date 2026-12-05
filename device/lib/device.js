@@ -42,6 +42,8 @@ class Device {
      */
     ready() {
         this.helper.send({ cmd: 'list' });
+        // A helper restarted after a crash starts with no port: the choice made before still stands.
+        if (this.state.wantedName) this.selectWanted();
         this.outlet('dump');
         this.clock.setTimeout(() => {
             if (this.state.wantedName) return;
@@ -70,7 +72,12 @@ class Device {
         if (name === this.state.wantedName && uid === this.state.wantedUid) return;
         this.state.wantedName = name;
         this.state.wantedUid = Number.isFinite(uid) ? uid : null;
-        this.helper.send({ cmd: 'select', name, ...(this.state.wantedUid ? { uid: this.state.wantedUid } : {}) });
+        this.selectWanted();
+    }
+
+    selectWanted() {
+        const { wantedName: name, wantedUid: uid } = this.state;
+        this.helper.send({ cmd: 'select', name, ...(uid ? { uid } : {}) });
     }
 
     setChannel(value) {
