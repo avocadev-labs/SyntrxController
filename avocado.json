@@ -4,7 +4,7 @@
   "name": "SYNTRX II Controller",
   "type": "device",
   "summary": "Max for Live SYNTRX II controller.",
-  "repository": "dorefraim-dev/SyntrxController",
+  "repository": "avocadev-labs/SyntrxController",
   "platforms": ["macOS"],
   "architectures": ["arm64"],
   "tags": ["SYNTH", "HARDWARE COMPANION", "MIDI"],
